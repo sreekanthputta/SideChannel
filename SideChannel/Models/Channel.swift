@@ -10,10 +10,12 @@ final class Channel: Identifiable {
     // Meeting audio (from the app)
     var isMeetingMuted = false
     var meetingLevel: Float = 0
+    var meetingError: String?
 
     // Mic audio (your voice in this meeting)
     var isMicMuted = false
     var micLevel: Float = 0
+    var micError: String?
 
     var transcript: [TranscriptEntry] = []
     var chatMessages: [ChatMessage] = []

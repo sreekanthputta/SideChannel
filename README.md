@@ -9,10 +9,11 @@ A lightweight macOS menubar app that listens to your meetings and feeds you AI-p
 ## Install
 
 ```bash
-export HOMEBREW_GITHUB_ENTERPRISE_TOKEN=$(gh auth token --hostname github.concur.com)
 brew tap sreekanth-putta/SideChannel https://github.concur.com/sreekanth-putta/SideChannel
 brew install --cask sidechannel
 ```
+
+Requires `gh` CLI authenticated with github.concur.com (`gh auth login -h github.concur.com`).
 
 After launching, grant **Microphone** and **Screen Recording** permissions in System Settings > Privacy & Security.
 

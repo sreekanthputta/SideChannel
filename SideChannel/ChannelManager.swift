@@ -12,6 +12,30 @@ final class ChannelManager {
 
     init(config: AppConfig) {
         self.config = config
+        observeWake()
+    }
+
+    private func observeWake() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.restartAllCaptures()
+        }
+    }
+
+    private func restartAllCaptures() {
+        Log.info("System woke — restarting all captures")
+        for channel in channels where channel.isActive {
+            Task {
+                await appEngines[channel.id]?.stop()
+                await micEngines[channel.id]?.stop()
+            }
+            appEngines.removeValue(forKey: channel.id)
+            micEngines.removeValue(forKey: channel.id)
+            startAppCapture(channel: channel)
+            startMicCapture(channel: channel)
+        }
     }
 
     func addAppChannel(app: RunningApp) {
@@ -130,7 +154,10 @@ final class ChannelManager {
         Task {
             await engine.setCallbacks(
                 onLevel: { level in
-                    Task { @MainActor in channel.meetingLevel = level }
+                    Task { @MainActor in
+                        channel.meetingLevel = level
+                        if channel.meetingError != nil { channel.meetingError = nil }
+                    }
                 },
                 onChunk: { [weak self] chunk in
                     guard let self, !channel.isMeetingMuted else { return }
@@ -140,8 +167,11 @@ final class ChannelManager {
 
             do {
                 try await engine.startAppCapture(pid: channel.app.id)
+                await MainActor.run { channel.meetingError = nil }
                 Log.info("App capture started for [\(channel.name)]")
             } catch {
+                let msg = error.localizedDescription
+                await MainActor.run { channel.meetingError = msg }
                 Log.error("App capture error: \(error)")
             }
         }
@@ -154,7 +184,10 @@ final class ChannelManager {
         Task {
             await engine.setCallbacks(
                 onLevel: { level in
-                    Task { @MainActor in channel.micLevel = level }
+                    Task { @MainActor in
+                        channel.micLevel = level
+                        if channel.micError != nil { channel.micError = nil }
+                    }
                 },
                 onChunk: { [weak self] chunk in
                     guard let self, !channel.isMicMuted else { return }
@@ -164,8 +197,11 @@ final class ChannelManager {
 
             do {
                 try await engine.start()
+                await MainActor.run { channel.micError = nil }
                 Log.info("Mic capture started for [\(channel.name)]")
             } catch {
+                let msg = error.localizedDescription
+                await MainActor.run { channel.micError = msg }
                 Log.error("Mic capture error: \(error)")
             }
         }

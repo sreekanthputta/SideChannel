@@ -34,23 +34,35 @@ struct MenuBarView: View {
 
                         Spacer()
 
-                        Button {
-                            manager.toggleMeetingMute(channel: channel)
-                        } label: {
-                            Image(systemName: channel.isMeetingMuted ? "speaker.slash.fill" : "speaker.fill")
-                                .foregroundStyle(channel.isMeetingMuted ? .red : .primary)
+                        if channel.meetingError != nil {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                                .help(channel.meetingError ?? "")
+                        } else {
+                            Button {
+                                manager.toggleMeetingMute(channel: channel)
+                            } label: {
+                                Image(systemName: channel.isMeetingMuted ? "speaker.slash.fill" : "speaker.fill")
+                                    .foregroundStyle(channel.isMeetingMuted ? .red : .primary)
+                            }
+                            .buttonStyle(.plain)
+                            .help(channel.isMeetingMuted ? "Unmute meeting" : "Mute meeting")
                         }
-                        .buttonStyle(.plain)
-                        .help(channel.isMeetingMuted ? "Unmute meeting" : "Mute meeting")
 
-                        Button {
-                            manager.toggleMicMute(channel: channel)
-                        } label: {
-                            Image(systemName: channel.isMicMuted ? "mic.slash.fill" : "mic.fill")
-                                .foregroundStyle(channel.isMicMuted ? .red : .primary)
+                        if channel.micError != nil {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                                .help(channel.micError ?? "")
+                        } else {
+                            Button {
+                                manager.toggleMicMute(channel: channel)
+                            } label: {
+                                Image(systemName: channel.isMicMuted ? "mic.slash.fill" : "mic.fill")
+                                    .foregroundStyle(channel.isMicMuted ? .red : .primary)
+                            }
+                            .buttonStyle(.plain)
+                            .help(channel.isMicMuted ? "Unmute mic" : "Mute mic")
                         }
-                        .buttonStyle(.plain)
-                        .help(channel.isMicMuted ? "Unmute mic" : "Mute mic")
                     }
                     .font(.caption)
                 }

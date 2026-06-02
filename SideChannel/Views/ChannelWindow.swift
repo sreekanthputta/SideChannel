@@ -21,8 +21,14 @@ struct ChannelWindow: View {
                     Image(systemName: "person.2.fill")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    AudioLevelView(level: channel.meetingLevel)
-                        .frame(width: 40, height: 4)
+                    if let err = channel.meetingError {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .help(err)
+                    } else {
+                        AudioLevelView(level: channel.meetingLevel)
+                            .frame(width: 40, height: 4)
+                    }
                     Button(action: onMeetingMute) {
                         Image(systemName: channel.isMeetingMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                             .foregroundStyle(channel.isMeetingMuted ? .red : .green)
@@ -36,8 +42,14 @@ struct ChannelWindow: View {
                     Image(systemName: "mic.fill")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    AudioLevelView(level: channel.micLevel)
-                        .frame(width: 40, height: 4)
+                    if let err = channel.micError {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .help(err)
+                    } else {
+                        AudioLevelView(level: channel.micLevel)
+                            .frame(width: 40, height: 4)
+                    }
                     Button(action: onMicMute) {
                         Image(systemName: channel.isMicMuted ? "mic.slash.fill" : "mic.fill")
                             .foregroundStyle(channel.isMicMuted ? .red : .green)
