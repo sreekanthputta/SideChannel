@@ -6,6 +6,16 @@ A lightweight macOS menubar app that listens to your meetings and feeds you AI-p
 > "What did they decide about pricing?"
 > "What should I say next?"
 
+## Install
+
+```bash
+export HOMEBREW_GITHUB_ENTERPRISE_TOKEN=$(gh auth token --hostname github.concur.com)
+brew tap sreekanth-putta/SideChannel https://github.concur.com/sreekanth-putta/SideChannel
+brew install --cask sidechannel
+```
+
+After launching, grant **Microphone** and **Screen Recording** permissions in System Settings > Privacy & Security.
+
 ## Core Concept
 
 Each meeting app is a **channel**. Each channel captures both the app audio (other participants) and your microphone (you). Each channel gets its own window: **transcript on the left, AI chat on the right**. Speaker labels distinguish `[You]` from `[Meeting]`. Timestamps from Whisper are used to interleave mic and meeting transcriptions chronologically.
@@ -170,28 +180,15 @@ Stored at `~/.sidechannel/config.json`. Also reads `GROQ_API_KEY` and `SAP_AI_CO
 
 Target: macOS 14 Sonoma+ (for `@Observable`), Xcode 15+, Swift 5.9+
 
-## Build
+## Build from Source
 
 ```bash
-brew install xcodegen    # if not already installed
+brew install xcodegen
 xcodegen generate
-xcodebuild -scheme SideChannel -configuration Debug build
+xcodebuild -scheme SideChannel -configuration Release archive -archivePath /tmp/SideChannel.xcarchive
 ```
 
-Note: `xcodegen generate` overwrites entitlements. After generating, restore `SideChannel.entitlements` (sandbox disabled, audio-input, network.client, files.user-selected.read-write).
-
-## Requirements
-
-- macOS 14 Sonoma+
-- Xcode 15+
-- xcodegen
-- API key: Groq or SAP AI Core credentials
-
-## Permissions
-
-1. **Microphone** — for mic capture (your voice)
-2. **Screen Recording** — required for ScreenCaptureKit per-app audio taps
-3. **API keys** — stored in `~/.sidechannel/config.json` or env vars
+Note: `xcodegen generate` overwrites entitlements — restore `SideChannel.entitlements` after.
 
 ## License
 
