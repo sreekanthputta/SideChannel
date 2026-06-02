@@ -1,0 +1,123 @@
+import SwiftUI
+
+struct MenuBarView: View {
+    @Bindable var manager: ChannelManager
+    @State private var showingAppPicker = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("SideChannel")
+                .font(.headline)
+                .padding(.bottom, 4)
+
+            Divider()
+
+            // Active channels
+            if manager.channels.isEmpty {
+                Text("No active channels")
+                    .foregroundStyle(.secondary)
+                    .font(.caption)
+            } else {
+                ForEach(manager.channels) { channel in
+                    HStack(spacing: 6) {
+                        Button {
+                            manager.focusChannel(channel)
+                        } label: {
+                            HStack {
+                                Image(systemName: "app.fill")
+                                    .frame(width: 16)
+                                Text(channel.name)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .buttonStyle(.plain)
+
+                        Spacer()
+
+                        Button {
+                            manager.toggleMeetingMute(channel: channel)
+                        } label: {
+                            Image(systemName: channel.isMeetingMuted ? "speaker.slash.fill" : "speaker.fill")
+                                .foregroundStyle(channel.isMeetingMuted ? .red : .primary)
+                        }
+                        .buttonStyle(.plain)
+                        .help(channel.isMeetingMuted ? "Unmute meeting" : "Mute meeting")
+
+                        Button {
+                            manager.toggleMicMute(channel: channel)
+                        } label: {
+                            Image(systemName: channel.isMicMuted ? "mic.slash.fill" : "mic.fill")
+                                .foregroundStyle(channel.isMicMuted ? .red : .primary)
+                        }
+                        .buttonStyle(.plain)
+                        .help(channel.isMicMuted ? "Unmute mic" : "Mute mic")
+                    }
+                    .font(.caption)
+                }
+            }
+
+            Divider()
+
+            // Add channel
+            Button("Add Meeting Channel...") {
+                showingAppPicker = true
+            }
+
+            Divider()
+
+            Button("Settings...") {
+                manager.showSettings()
+            }
+
+            Button("Quit") {
+                NSApp.terminate(nil)
+            }
+        }
+        .padding()
+        .frame(width: 220)
+        .popover(isPresented: $showingAppPicker) {
+            AppPickerView(manager: manager, isPresented: $showingAppPicker)
+        }
+    }
+}
+
+struct AppPickerView: View {
+    @Bindable var manager: ChannelManager
+    @Binding var isPresented: Bool
+    @State private var apps = RunningApp.running()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Select Application")
+                .font(.headline)
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(apps) { app in
+                        Button {
+                            manager.addAppChannel(app: app)
+                            isPresented = false
+                        } label: {
+                            HStack {
+                                if let icon = app.icon {
+                                    Image(nsImage: icon)
+                                        .resizable()
+                                        .frame(width: 20, height: 20)
+                                }
+                                Text(app.name)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+            .frame(maxHeight: 300)
+
+            Button("Refresh") { apps = RunningApp.running() }
+                .font(.caption)
+        }
+        .padding()
+        .frame(width: 250)
+    }
+}

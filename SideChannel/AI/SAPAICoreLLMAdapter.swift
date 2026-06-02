@@ -1,0 +1,84 @@
+import Foundation
+
+struct SAPAICoreLLMAdapter: LLMAdapter {
+    let name = "SAP AI Core"
+    private let credentials: SAPCredentials
+    private let model: String
+
+    init(credentialsJson: String, model: String = "gpt-4") throws {
+        credentials = try JSONDecoder().decode(SAPCredentials.self, from: Data(credentialsJson.utf8))
+        self.model = model
+    }
+
+    func chat(messages: [LLMMessage]) async throws -> String {
+        let token = try await getToken()
+        let deploymentId = try await findDeployment(token: token)
+
+        let body: [String: Any] = [
+            "messages": messages.map { ["role": $0.role, "content": $0.content] },
+            "temperature": 0.3,
+            "max_tokens": 1024
+        ]
+
+        let url = URL(string: "\(credentials.serviceurls.AI_API_URL)/v2/inference/deployments/\(deploymentId)/chat/completions?api-version=2024-02-01")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("default", forHTTPHeaderField: "AI-Resource-Group")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else {
+            throw LLMError.apiError(status, String(data: data, encoding: .utf8) ?? "")
+        }
+
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let choices = json["choices"] as? [[String: Any]],
+              let message = choices.first?["message"] as? [String: Any],
+              let content = message["content"] as? String else {
+            throw LLMError.apiError(0, "Invalid response format")
+        }
+
+        return content.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func getToken() async throws -> String {
+        let url = URL(string: "\(credentials.url)/oauth/token?grant_type=client_credentials")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        let basic = Data("\(credentials.clientid):\(credentials.clientsecret)".utf8).base64EncodedString()
+        request.setValue("Basic \(basic)", forHTTPHeaderField: "Authorization")
+
+        let (data, _) = try await URLSession.shared.data(for: request)
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let token = json["access_token"] as? String else {
+            throw LLMError.apiError(0, "Token request failed")
+        }
+        return token
+    }
+
+    private func findDeployment(token: String) async throws -> String {
+        let url = URL(string: "\(credentials.serviceurls.AI_API_URL)/v2/lm/deployments?scenarioId=foundation-models&status=RUNNING")!
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("default", forHTTPHeaderField: "AI-Resource-Group")
+
+        let (data, _) = try await URLSession.shared.data(for: request)
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let resources = json["resources"] as? [[String: Any]] else {
+            throw LLMError.apiError(0, "Failed to list deployments")
+        }
+
+        for dep in resources {
+            guard let id = dep["id"] as? String else { continue }
+            if let configName = dep["configurationName"] as? String,
+               configName.localizedCaseInsensitiveContains(model) {
+                return id
+            }
+        }
+        throw LLMError.apiError(0, "No '\(model)' deployment found")
+    }
+}

@@ -1,0 +1,52 @@
+import Foundation
+import AppKit
+
+@Observable
+final class Channel: Identifiable {
+    let id = UUID()
+    let name: String
+    let app: RunningApp
+
+    // Meeting audio (from the app)
+    var isMeetingMuted = false
+    var meetingLevel: Float = 0
+
+    // Mic audio (your voice in this meeting)
+    var isMicMuted = false
+    var micLevel: Float = 0
+
+    var transcript: [TranscriptEntry] = []
+    var chatMessages: [ChatMessage] = []
+    var isActive = true
+
+    var fullTranscriptText: String {
+        transcript.map { "[\($0.speaker.label)] \($0.text)" }.joined(separator: "\n")
+    }
+
+    init(name: String, app: RunningApp) {
+        self.name = name
+        self.app = app
+    }
+}
+
+struct RunningApp: Identifiable {
+    let id: pid_t
+    let name: String
+    let bundleID: String
+    let icon: NSImage?
+
+    static func running() -> [RunningApp] {
+        NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .compactMap { app in
+                guard let name = app.localizedName,
+                      let bundleID = app.bundleIdentifier else { return nil }
+                return RunningApp(
+                    id: app.processIdentifier,
+                    name: name,
+                    bundleID: bundleID,
+                    icon: app.icon
+                )
+            }
+    }
+}

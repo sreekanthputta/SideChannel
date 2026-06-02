@@ -1,0 +1,25 @@
+name: SideChannel
+options:
+  bundleIdPrefix: com.sidechannel
+  deploymentTarget:
+    macOS: "14.0"
+  xcodeVersion: "15.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+
+targets:
+  SideChannel:
+    type: application
+    platform: macOS
+    sources:
+      - SideChannel
+    settings:
+      base:
+        INFOPLIST_FILE: SideChannel/Info.plist
+        CODE_SIGN_ENTITLEMENTS: SideChannel/SideChannel.entitlements
+        PRODUCT_BUNDLE_IDENTIFIER: com.sidechannel.app
+    entitlements:
+      path: SideChannel/SideChannel.entitlements

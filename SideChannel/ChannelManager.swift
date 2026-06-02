@@ -1,0 +1,240 @@
+import Foundation
+import SwiftUI
+
+@Observable
+final class ChannelManager {
+    var channels: [Channel] = []
+    private let config: AppConfig
+    private var appEngines: [UUID: AudioCaptureEngine] = [:]
+    private var micEngines: [UUID: MicCaptureEngine] = [:]
+    private var channelWindows: [UUID: NSWindow] = [:]
+    private var settingsWindow: NSWindow?
+
+    init(config: AppConfig) {
+        self.config = config
+    }
+
+    func addAppChannel(app: RunningApp) {
+        let channel = Channel(name: app.name, app: app)
+        channels.append(channel)
+        startAppCapture(channel: channel)
+        startMicCapture(channel: channel)
+        openWindow(for: channel)
+    }
+
+    func focusChannel(_ channel: Channel) {
+        NSApp.activate(ignoringOtherApps: true)
+        channelWindows[channel.id]?.makeKeyAndOrderFront(nil)
+    }
+
+    func removeChannel(_ channel: Channel) {
+        channel.isActive = false
+        Task {
+            await appEngines[channel.id]?.stop()
+            await micEngines[channel.id]?.stop()
+            appEngines.removeValue(forKey: channel.id)
+            micEngines.removeValue(forKey: channel.id)
+        }
+        channelWindows[channel.id]?.close()
+        channelWindows.removeValue(forKey: channel.id)
+        channels.removeAll { $0.id == channel.id }
+    }
+
+    // Mute meeting audio — flush buffered audio first, then stop
+    func toggleMeetingMute(channel: Channel) {
+        if !channel.isMeetingMuted {
+            // Muting: flush any buffered audio
+            Task {
+                if let engine = appEngines[channel.id] {
+                    await engine.flushBuffer()
+                }
+            }
+        }
+        channel.isMeetingMuted.toggle()
+    }
+
+    // Mute mic — flush buffered audio first, then stop
+    func toggleMicMute(channel: Channel) {
+        if !channel.isMicMuted {
+            // Muting: flush any buffered audio
+            Task {
+                if let engine = micEngines[channel.id] {
+                    await engine.flushBuffer()
+                }
+            }
+        }
+        channel.isMicMuted.toggle()
+    }
+
+    func sendChat(channel: Channel, message: String) {
+        channel.chatMessages.append(ChatMessage(role: .user, content: message))
+
+        Task {
+            guard let llm = config.makeLLMAdapter() else {
+                channel.chatMessages.append(ChatMessage(role: .assistant, content: "LLM not configured. Check Settings."))
+                return
+            }
+
+            let systemPrompt = """
+            You are a meeting assistant. You have access to a live transcript of an ongoing conversation. \
+            Lines marked [You] are the user speaking. Lines marked [Meeting] are other participants. \
+            Answer questions about what's being discussed, suggest actions, and help the user stay informed. \
+            Be concise and direct.
+
+            TRANSCRIPT SO FAR:
+            \(channel.fullTranscriptText)
+            """
+
+            let messages = [
+                LLMMessage(role: "system", content: systemPrompt),
+                LLMMessage(role: "user", content: message)
+            ]
+
+            do {
+                let response = try await llm.chat(messages: messages)
+                await MainActor.run {
+                    channel.chatMessages.append(ChatMessage(role: .assistant, content: response))
+                }
+            } catch {
+                await MainActor.run {
+                    channel.chatMessages.append(ChatMessage(role: .assistant, content: "Error: \(error.localizedDescription)"))
+                }
+            }
+        }
+    }
+
+    func showSettings() {
+        NSApp.activate(ignoringOtherApps: true)
+
+        if let window = settingsWindow {
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let view = SettingsView(config: config)
+        let hosting = NSHostingController(rootView: view)
+        let window = NSWindow(contentViewController: hosting)
+        window.title = "SideChannel Settings"
+        window.styleMask = [.titled, .closable, .resizable]
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        settingsWindow = window
+    }
+
+    // MARK: - Private
+
+    private func startAppCapture(channel: Channel) {
+        let engine = AudioCaptureEngine()
+        appEngines[channel.id] = engine
+
+        Task {
+            await engine.setCallbacks(
+                onLevel: { level in
+                    Task { @MainActor in channel.meetingLevel = level }
+                },
+                onChunk: { [weak self] chunk in
+                    guard let self, !channel.isMeetingMuted else { return }
+                    self.transcribe(chunk: chunk, channel: channel, speaker: .meeting)
+                }
+            )
+
+            do {
+                try await engine.startAppCapture(pid: channel.app.id)
+                Log.info("App capture started for [\(channel.name)]")
+            } catch {
+                Log.error("App capture error: \(error)")
+            }
+        }
+    }
+
+    private func startMicCapture(channel: Channel) {
+        let engine = MicCaptureEngine()
+        micEngines[channel.id] = engine
+
+        Task {
+            await engine.setCallbacks(
+                onLevel: { level in
+                    Task { @MainActor in channel.micLevel = level }
+                },
+                onChunk: { [weak self] chunk in
+                    guard let self, !channel.isMicMuted else { return }
+                    self.transcribe(chunk: chunk, channel: channel, speaker: .me)
+                }
+            )
+
+            do {
+                try await engine.start()
+                Log.info("Mic capture started for [\(channel.name)]")
+            } catch {
+                Log.error("Mic capture error: \(error)")
+            }
+        }
+    }
+
+    private func transcribe(chunk: AudioChunk, channel: Channel, speaker: Speaker) {
+        saveDebugAudio(data: chunk.data, channel: channel, speaker: speaker)
+
+        Task {
+            guard let adapter = config.makeSpeechAdapter() else {
+                Log.error("No speech adapter configured")
+                return
+            }
+            Log.info("Transcribing \(chunk.data.count) bytes [\(speaker.label)] via \(adapter.name)")
+            do {
+                let segments = try await adapter.transcribe(audioData: chunk.data, language: config.language)
+                if segments.isEmpty {
+                    Log.info("Whisper returned empty segments")
+                } else {
+                    let entries = segments.map { seg in
+                        let absoluteTime = chunk.startTime.addingTimeInterval(seg.startOffset)
+                        return TranscriptEntry(timestamp: absoluteTime, text: seg.text, speaker: speaker)
+                    }
+                    Log.info("[\(speaker.label)] \(entries.count) segments, first: \"\(entries.first?.text.prefix(80) ?? "")\"")
+                    await MainActor.run {
+                        channel.transcript.append(contentsOf: entries)
+                        channel.transcript.sort { $0.timestamp < $1.timestamp }
+                    }
+                }
+            } catch {
+                Log.error("Transcription failed: \(error)")
+            }
+        }
+    }
+
+    private func saveDebugAudio(data: Data, channel: Channel, speaker: Speaker) {
+        let dir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".sidechannel/debug_audio")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH-mm-ss-SSS"
+        let timestamp = formatter.string(from: Date())
+        let safeName = channel.name.replacingOccurrences(of: " ", with: "_").lowercased()
+        let filename = "\(safeName)_\(speaker.label.lowercased())_\(timestamp).wav"
+
+        let fileURL = dir.appendingPathComponent(filename)
+        try? data.write(to: fileURL)
+        Log.info("Debug audio: \(filename) (\(data.count) bytes)")
+    }
+
+    private func openWindow(for channel: Channel) {
+        NSApp.activate(ignoringOtherApps: true)
+
+        let view = ChannelWindow(
+            channel: channel,
+            onChat: { [weak self] ch, msg in self?.sendChat(channel: ch, message: msg) },
+            onMeetingMute: { [weak self] in self?.toggleMeetingMute(channel: channel) },
+            onMicMute: { [weak self] in self?.toggleMicMute(channel: channel) },
+            onClose: { [weak self] in self?.removeChannel(channel) }
+        )
+
+        let hosting = NSHostingController(rootView: view)
+        let window = NSWindow(contentViewController: hosting)
+        window.title = "SideChannel — \(channel.name)"
+        window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+        window.setContentSize(NSSize(width: 700, height: 500))
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        channelWindows[channel.id] = window
+    }
+}
