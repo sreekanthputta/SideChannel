@@ -32,6 +32,7 @@ struct SessionWindow: View {
                     SessionTranscriptView(
                         entries: session.transcript,
                         highlightedID: highlightedEntryID,
+                        useElapsedTime: !session.hasRecording && session.appBundleID == "com.microsoft.teams2",
                         onEntryTap: { entry in
                             playback?.seekToEntry(entry, segments: session.recordingSegments)
                             if playback?.state == .stopped { playback?.play() }
@@ -187,6 +188,7 @@ struct SessionWindow: View {
 struct SessionTranscriptView: View {
     let entries: [SavedEntry]
     var highlightedID: UUID? = nil
+    var useElapsedTime: Bool = false
     var onEntryTap: ((SavedEntry) -> Void)? = nil
     @State private var isAtBottom = true
 
@@ -202,7 +204,7 @@ struct SessionTranscriptView: View {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(entries) { entry in
                         HStack(alignment: .top, spacing: 8) {
-                            Text(Self.timeFormatter.string(from: entry.timestamp))
+                            Text(useElapsedTime ? entry.relativeTime(from: entries.first?.timestamp ?? entry.timestamp) : Self.timeFormatter.string(from: entry.timestamp))
                                 .font(.caption)
                                 .fontDesign(.monospaced)
                                 .foregroundStyle(.tertiary)

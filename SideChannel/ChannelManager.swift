@@ -243,6 +243,10 @@ final class ChannelManager {
         }
     }
 
+    func closeTeamsImport() {
+        teamsImportWindow?.close()
+    }
+
     // MARK: - Sessions
 
     func openSession(_ session: Session) {
@@ -353,13 +357,13 @@ final class ChannelManager {
             \(transcriptText)
             """
 
-            let messages = [
-                LLMMessage(role: "system", content: systemPrompt),
-                LLMMessage(role: "user", content: message)
-            ]
+            let chatHistory = sessionStore.sessions[idx].chatMessages
+                .filter { !$0.content.isEmpty }
+                .map { LLMMessage(role: $0.role, content: $0.content) }
+            let messages = [LLMMessage(role: "system", content: systemPrompt)] + chatHistory
 
-            // Add a placeholder for streaming
             let replyChat = SavedChat(role: "assistant", content: "")
+            let replyID = replyChat.id
             await MainActor.run {
                 if let i = sessionStore.sessions.firstIndex(where: { $0.id == sessionID }) {
                     sessionStore.sessions[i].chatMessages.append(replyChat)
@@ -373,9 +377,8 @@ final class ChannelManager {
                     let current = accumulated
                     await MainActor.run {
                         if let i = sessionStore.sessions.firstIndex(where: { $0.id == sessionID }),
-                           let last = sessionStore.sessions[i].chatMessages.indices.last,
-                           sessionStore.sessions[i].chatMessages[last].role == "assistant" {
-                            sessionStore.sessions[i].chatMessages[last] = SavedChat(role: "assistant", content: current)
+                           let j = sessionStore.sessions[i].chatMessages.firstIndex(where: { $0.id == replyID }) {
+                            sessionStore.sessions[i].chatMessages[j] = SavedChat(id: replyID, role: "assistant", content: current)
                         }
                     }
                 }
@@ -387,12 +390,11 @@ final class ChannelManager {
             } catch {
                 await MainActor.run {
                     if let i = sessionStore.sessions.firstIndex(where: { $0.id == sessionID }),
-                       let last = sessionStore.sessions[i].chatMessages.indices.last,
-                       sessionStore.sessions[i].chatMessages[last].role == "assistant" {
-                        let msg = sessionStore.sessions[i].chatMessages[last].content.isEmpty
+                       let j = sessionStore.sessions[i].chatMessages.firstIndex(where: { $0.id == replyID }) {
+                        let msg = sessionStore.sessions[i].chatMessages[j].content.isEmpty
                             ? "Error: \(error.localizedDescription)"
-                            : sessionStore.sessions[i].chatMessages[last].content
-                        sessionStore.sessions[i].chatMessages[last] = SavedChat(role: "assistant", content: msg)
+                            : sessionStore.sessions[i].chatMessages[j].content
+                        sessionStore.sessions[i].chatMessages[j] = SavedChat(id: replyID, role: "assistant", content: msg)
                     }
                 }
             }

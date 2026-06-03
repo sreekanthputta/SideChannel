@@ -56,8 +56,7 @@ struct TeamsImportView: View {
             do {
                 try await manager.importTeamsMeeting(url: url.trimmingCharacters(in: .whitespaces))
                 await MainActor.run {
-                    // Close the import window
-                    NSApp.keyWindow?.close()
+                    manager.closeTeamsImport()
                 }
             } catch {
                 await MainActor.run {

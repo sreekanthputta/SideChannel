@@ -3,6 +3,7 @@ import SwiftUI
 struct MenuBarView: View {
     @Bindable var manager: ChannelManager
     @State private var showingAppPicker = false
+    @State private var tick = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -89,6 +90,7 @@ struct MenuBarView: View {
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(session.name)
                                             .lineLimit(1)
+                                        let _ = tick
                                         Text(session.createdAt.relativeString)
                                             .font(.caption2)
                                             .foregroundStyle(.tertiary)
@@ -140,6 +142,9 @@ struct MenuBarView: View {
         .frame(width: 220)
         .popover(isPresented: $showingAppPicker) {
             AppPickerView(manager: manager, isPresented: $showingAppPicker)
+        }
+        .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { _ in
+            tick.toggle()
         }
     }
 }
