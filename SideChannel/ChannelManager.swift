@@ -66,6 +66,7 @@ final class ChannelManager {
     }
 
     func removeChannel(_ channel: Channel) {
+        guard channel.isActive else { return }
         channel.isActive = false
         Task {
             await appEngines[channel.id]?.stop()
@@ -545,8 +546,9 @@ final class ChannelManager {
         channelWindows[channel.id] = window
 
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
-            self?.channelWindows.removeValue(forKey: channel.id)
-            self?.updateActivationPolicy()
+            guard let self, self.channelWindows[channel.id] != nil else { return }
+            self.channelWindows.removeValue(forKey: channel.id)
+            self.removeChannel(channel)
         }
     }
 

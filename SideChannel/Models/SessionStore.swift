@@ -15,11 +15,13 @@ final class SessionStore {
 
     func loadAll() {
         guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
         sessions = files
             .filter { $0.pathExtension == "json" }
             .compactMap { url -> Session? in
                 guard let data = try? Data(contentsOf: url) else { return nil }
-                return try? JSONDecoder().decode(Session.self, from: data)
+                return try? decoder.decode(Session.self, from: data)
             }
             .sorted { $0.createdAt > $1.createdAt }
     }
@@ -48,8 +50,16 @@ final class SessionStore {
     private func persist(_ session: Session) {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(session) else { return }
+        guard let data = try? encoder.encode(session) else {
+            Log.error("Failed to encode session \(session.name)")
+            return
+        }
         let file = dir.appendingPathComponent("\(session.id.uuidString).json")
-        try? data.write(to: file)
+        do {
+            try data.write(to: file)
+            Log.info("Saved session: \(session.name) (\(session.transcript.count) entries)")
+        } catch {
+            Log.error("Failed to write session: \(error)")
+        }
     }
 }
