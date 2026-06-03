@@ -1,14 +1,22 @@
 import Foundation
 
-struct ChatMessage: Identifiable {
+@Observable
+final class ChatMessage: Identifiable {
     let id = UUID()
     let role: Role
-    let content: String
+    var content: String
+    var isStreaming = false
     let timestamp = Date()
 
     enum Role {
         case user
         case assistant
+    }
+
+    init(role: Role, content: String, isStreaming: Bool = false) {
+        self.role = role
+        self.content = content
+        self.isStreaming = isStreaming
     }
 
     func toSaved() -> SavedChat {

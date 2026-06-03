@@ -8,6 +8,7 @@ struct ChannelWindow: View {
     let onSystemAudio: () -> Void
     let onRetry: (UUID) -> Void
     let onClose: () -> Void
+    @State private var isPinned = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -66,6 +67,19 @@ struct ChannelWindow: View {
                     .buttonStyle(.plain)
                     .help("Mute/unmute your mic in this meeting")
                 }
+
+                Button {
+                    isPinned.toggle()
+                    if let window = NSApp.keyWindow {
+                        window.level = isPinned ? .floating : .normal
+                    }
+                } label: {
+                    Image(systemName: isPinned ? "pin.fill" : "pin")
+                        .foregroundStyle(isPinned ? Color.accentColor : Color.secondary)
+                        .rotationEffect(.degrees(isPinned ? 0 : 45))
+                }
+                .buttonStyle(.plain)
+                .help(isPinned ? "Unpin window" : "Pin window on top")
 
                 Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill")

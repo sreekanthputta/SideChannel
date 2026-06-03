@@ -75,6 +75,81 @@ final class SAPAICoreLLMAdapter: LLMAdapter {
         }
     }
 
+    func streamChat(messages: [LLMMessage]) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            Task {
+                do {
+                    let token = try await getToken()
+                    let deploymentId = try await getDeploymentId()
+                    let baseURL = "\(credentials.serviceurls.AI_API_URL)/v2/inference/deployments/\(deploymentId)"
+
+                    var request: URLRequest
+                    if isAnthropicModel {
+                        let url = URL(string: "\(baseURL)/invoke-with-response-stream?api-version=2024-02-01")!
+                        let body: [String: Any] = [
+                            "anthropic_version": "bedrock-2023-05-31",
+                            "max_tokens": 1024,
+                            "messages": messages.filter { $0.role != "system" }.map { ["role": $0.role, "content": $0.content] },
+                            "system": messages.first(where: { $0.role == "system" })?.content ?? ""
+                        ]
+                        request = URLRequest(url: url)
+                        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+                    } else {
+                        let url = URL(string: "\(baseURL)/chat/completions?api-version=2024-02-01")!
+                        let body: [String: Any] = [
+                            "messages": messages.map { ["role": $0.role, "content": $0.content] },
+                            "temperature": 0.3,
+                            "max_tokens": 1024,
+                            "stream": true
+                        ]
+                        request = URLRequest(url: url)
+                        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+                    }
+
+                    request.httpMethod = "POST"
+                    request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                    request.setValue("default", forHTTPHeaderField: "AI-Resource-Group")
+                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+                    let (bytes, response) = try await URLSession.shared.bytes(for: request)
+                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    guard status == 200 else {
+                        continuation.finish(throwing: LLMError.apiError(status, "Stream failed"))
+                        return
+                    }
+
+                    for try await line in bytes.lines {
+                        guard line.hasPrefix("data: ") else { continue }
+                        let payload = String(line.dropFirst(6))
+                        if payload == "[DONE]" { break }
+                        guard let data = payload.data(using: .utf8),
+                              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+
+                        if self.isAnthropicModel {
+                            // Anthropic: content_block_delta events have delta.text
+                            if json["type"] as? String == "content_block_delta",
+                               let delta = json["delta"] as? [String: Any],
+                               let text = delta["text"] as? String {
+                                continuation.yield(text)
+                            } else if json["type"] as? String == "message_stop" {
+                                break
+                            }
+                        } else {
+                            if let choices = json["choices"] as? [[String: Any]],
+                               let delta = choices.first?["delta"] as? [String: Any],
+                               let content = delta["content"] as? String {
+                                continuation.yield(content)
+                            }
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+        }
+    }
+
     private func getToken() async throws -> String {
         if let cached = tokenCache.token, Date() < tokenCache.expiry {
             return cached

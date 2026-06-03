@@ -3,6 +3,7 @@ import Foundation
 protocol LLMAdapter: Sendable {
     var name: String { get }
     func chat(messages: [LLMMessage]) async throws -> String
+    func streamChat(messages: [LLMMessage]) -> AsyncThrowingStream<String, Error>
 }
 
 struct LLMMessage: Sendable {

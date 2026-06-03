@@ -84,6 +84,8 @@ struct SessionWindow: View {
         .background(.bar)
     }
 
+    @State private var isChatAtBottom = true
+
     @ViewBuilder
     private func sessionChatView(_ session: Session) -> some View {
         VStack(spacing: 0) {
@@ -94,11 +96,23 @@ struct SessionWindow: View {
                             SessionChatBubble(message: msg)
                                 .id(msg.id)
                         }
+                        Color.clear.frame(height: 1).id("session-chat-bottom")
+                            .onAppear { isChatAtBottom = true }
+                            .onDisappear { isChatAtBottom = false }
                     }
                     .padding()
                 }
                 .onChange(of: session.chatMessages.count) { _, _ in
-                    if let last = session.chatMessages.last { proxy.scrollTo(last.id, anchor: .bottom) }
+                    guard isChatAtBottom else { return }
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo("session-chat-bottom", anchor: .bottom)
+                    }
+                }
+                .onChange(of: session.chatMessages.last?.content) { _, _ in
+                    guard isChatAtBottom else { return }
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo("session-chat-bottom", anchor: .bottom)
+                    }
                 }
             }
 
@@ -147,6 +161,7 @@ struct SessionWindow: View {
 
 struct SessionTranscriptView: View {
     let entries: [SavedEntry]
+    @State private var isAtBottom = true
 
     private var startTime: Date {
         entries.first?.timestamp ?? Date()
@@ -179,11 +194,17 @@ struct SessionTranscriptView: View {
                         }
                         .id(entry.id)
                     }
+                    Color.clear.frame(height: 1).id("session-transcript-bottom")
+                        .onAppear { isAtBottom = true }
+                        .onDisappear { isAtBottom = false }
                 }
                 .padding()
             }
             .onChange(of: entries.count) { _, _ in
-                if let last = entries.last { proxy.scrollTo(last.id, anchor: .bottom) }
+                guard isAtBottom else { return }
+                withAnimation(.easeOut(duration: 0.2)) {
+                    proxy.scrollTo("session-transcript-bottom", anchor: .bottom)
+                }
             }
         }
     }
@@ -195,12 +216,21 @@ struct SessionChatBubble: View {
     var body: some View {
         HStack {
             if message.role == "user" { Spacer(minLength: 40) }
-            Text(message.content)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(message.role == "user" ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.1))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .textSelection(.enabled)
+
+            Group {
+                if message.role == "assistant",
+                   let attributed = try? AttributedString(markdown: message.content, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
+                    Text(attributed)
+                } else {
+                    Text(message.content)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(message.role == "user" ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.1))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .textSelection(.enabled)
+
             if message.role != "user" { Spacer(minLength: 40) }
         }
     }

@@ -8,6 +8,8 @@ struct TranscriptView: View {
         entries.first?.timestamp ?? Date()
     }
 
+    @State private var isAtBottom = true
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -19,14 +21,16 @@ struct TranscriptView: View {
                             normalRow(entry)
                         }
                     }
+                    Color.clear.frame(height: 1).id("transcript-bottom")
+                        .onAppear { isAtBottom = true }
+                        .onDisappear { isAtBottom = false }
                 }
                 .padding()
             }
             .onChange(of: entries.count) {
-                if let last = entries.last {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        proxy.scrollTo(last.id, anchor: .bottom)
-                    }
+                guard isAtBottom else { return }
+                withAnimation(.easeOut(duration: 0.2)) {
+                    proxy.scrollTo("transcript-bottom", anchor: .bottom)
                 }
             }
         }

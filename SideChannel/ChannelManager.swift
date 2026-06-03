@@ -80,6 +80,7 @@ final class ChannelManager {
             saveSession(from: channel)
         }
         channels.removeAll { $0.id == channel.id }
+        updateActivationPolicy()
     }
 
     private func saveSession(from channel: Channel) {
@@ -165,14 +166,20 @@ final class ChannelManager {
                 LLMMessage(role: "user", content: message)
             ]
 
+            let reply = ChatMessage(role: .assistant, content: "", isStreaming: true)
+            await MainActor.run { channel.chatMessages.append(reply) }
+
             do {
-                let response = try await llm.chat(messages: messages)
-                await MainActor.run {
-                    channel.chatMessages.append(ChatMessage(role: .assistant, content: response))
+                for try await token in llm.streamChat(messages: messages) {
+                    await MainActor.run { reply.content += token }
                 }
+                await MainActor.run { reply.isStreaming = false }
             } catch {
                 await MainActor.run {
-                    channel.chatMessages.append(ChatMessage(role: .assistant, content: "Error: \(error.localizedDescription)"))
+                    if reply.content.isEmpty {
+                        reply.content = "Error: \(error.localizedDescription)"
+                    }
+                    reply.isStreaming = false
                 }
             }
         }
@@ -199,6 +206,7 @@ final class ChannelManager {
     // MARK: - Sessions
 
     func openSession(_ session: Session) {
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
 
         if let window = sessionWindows[session.id] {
@@ -215,6 +223,11 @@ final class ChannelManager {
         window.center()
         window.makeKeyAndOrderFront(nil)
         sessionWindows[session.id] = window
+
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            self?.sessionWindows.removeValue(forKey: session.id)
+            self?.updateActivationPolicy()
+        }
     }
 
     func resumeSession(_ session: Session) {
@@ -287,18 +300,41 @@ final class ChannelManager {
                 LLMMessage(role: "user", content: message)
             ]
 
+            // Add a placeholder for streaming
+            let replyChat = SavedChat(role: "assistant", content: "")
+            await MainActor.run {
+                if let i = sessionStore.sessions.firstIndex(where: { $0.id == sessionID }) {
+                    sessionStore.sessions[i].chatMessages.append(replyChat)
+                }
+            }
+
             do {
-                let response = try await llm.chat(messages: messages)
+                var accumulated = ""
+                for try await token in llm.streamChat(messages: messages) {
+                    accumulated += token
+                    let current = accumulated
+                    await MainActor.run {
+                        if let i = sessionStore.sessions.firstIndex(where: { $0.id == sessionID }),
+                           let last = sessionStore.sessions[i].chatMessages.indices.last,
+                           sessionStore.sessions[i].chatMessages[last].role == "assistant" {
+                            sessionStore.sessions[i].chatMessages[last] = SavedChat(role: "assistant", content: current)
+                        }
+                    }
+                }
                 await MainActor.run {
                     if let i = sessionStore.sessions.firstIndex(where: { $0.id == sessionID }) {
-                        sessionStore.sessions[i].chatMessages.append(SavedChat(role: "assistant", content: response))
                         sessionStore.save(sessionStore.sessions[i])
                     }
                 }
             } catch {
                 await MainActor.run {
-                    if let i = sessionStore.sessions.firstIndex(where: { $0.id == sessionID }) {
-                        sessionStore.sessions[i].chatMessages.append(SavedChat(role: "assistant", content: "Error: \(error.localizedDescription)"))
+                    if let i = sessionStore.sessions.firstIndex(where: { $0.id == sessionID }),
+                       let last = sessionStore.sessions[i].chatMessages.indices.last,
+                       sessionStore.sessions[i].chatMessages[last].role == "assistant" {
+                        let msg = sessionStore.sessions[i].chatMessages[last].content.isEmpty
+                            ? "Error: \(error.localizedDescription)"
+                            : sessionStore.sessions[i].chatMessages[last].content
+                        sessionStore.sessions[i].chatMessages[last] = SavedChat(role: "assistant", content: msg)
                     }
                 }
             }
@@ -486,6 +522,7 @@ final class ChannelManager {
     }
 
     private func openWindow(for channel: Channel) {
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
 
         let view = ChannelWindow(
@@ -506,5 +543,16 @@ final class ChannelManager {
         window.center()
         window.makeKeyAndOrderFront(nil)
         channelWindows[channel.id] = window
+
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            self?.channelWindows.removeValue(forKey: channel.id)
+            self?.updateActivationPolicy()
+        }
+    }
+
+    private func updateActivationPolicy() {
+        if channelWindows.isEmpty && sessionWindows.isEmpty {
+            NSApp.setActivationPolicy(.accessory)
+        }
     }
 }
