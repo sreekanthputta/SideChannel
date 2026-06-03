@@ -363,6 +363,19 @@ final class ChannelManager {
     }
 
     private func transcribe(chunk: AudioChunk, channel: Channel, speaker: Speaker) {
+        // Skip chunks that are too short (< 0.4s) or too quiet to contain speech
+        let headerSize = 44
+        let pcmBytes = chunk.data.count - headerSize
+        let duration = Double(pcmBytes) / (16000 * 2) // 16kHz, 16-bit mono
+        if duration < 0.4 {
+            Log.info("Skipping chunk: too short (\(String(format: "%.1f", duration))s)")
+            return
+        }
+        if !chunkHasSpeech(chunk.data) {
+            Log.info("Skipping chunk: below speech threshold")
+            return
+        }
+
         Task {
             guard let adapter = config.makeSpeechAdapter() else {
                 Log.error("No speech adapter configured")
@@ -388,6 +401,29 @@ final class ChannelManager {
                 Log.error("Transcription failed: \(error)")
             }
         }
+    }
+
+    private func chunkHasSpeech(_ wavData: Data) -> Bool {
+        let headerSize = 44
+        guard wavData.count > headerSize else { return false }
+
+        let pcm = wavData.dropFirst(headerSize)
+        let sampleCount = pcm.count / 2
+        guard sampleCount > 0 else { return false }
+
+        // Compute RMS of the PCM samples
+        var sumSquares: Double = 0
+        pcm.withUnsafeBytes { ptr in
+            let samples = ptr.bindMemory(to: Int16.self)
+            for i in 0..<sampleCount {
+                let normalized = Double(samples[i]) / Double(Int16.max)
+                sumSquares += normalized * normalized
+            }
+        }
+        let rms = Float(sqrt(sumSquares / Double(sampleCount)))
+
+        // Chunk must have RMS above 2x the noise gate to be considered speech
+        return rms > Float(config.noiseGate) * 2
     }
 
     private func openWindow(for channel: Channel) {
