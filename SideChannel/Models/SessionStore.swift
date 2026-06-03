@@ -5,12 +5,20 @@ final class SessionStore {
     var sessions: [Session] = []
 
     private let dir: URL
+    private let recordingsDir: URL
 
     init() {
-        dir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".sidechannel/sessions")
+        let base = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".sidechannel")
+        dir = base.appendingPathComponent("sessions")
+        recordingsDir = base.appendingPathComponent("recordings")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: recordingsDir, withIntermediateDirectories: true)
         loadAll()
+    }
+
+    func recordingURL(for sessionID: UUID) -> URL {
+        recordingsDir.appendingPathComponent("\(sessionID.uuidString).wav")
     }
 
     func loadAll() {
@@ -50,6 +58,8 @@ final class SessionStore {
         sessions.removeAll { $0.id == id }
         let file = dir.appendingPathComponent("\(id.uuidString).json")
         try? FileManager.default.removeItem(at: file)
+        let recording = recordingURL(for: id)
+        try? FileManager.default.removeItem(at: recording)
     }
 
     private func persist(_ session: Session) {

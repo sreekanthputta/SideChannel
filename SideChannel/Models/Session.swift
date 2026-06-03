@@ -16,8 +16,10 @@ struct Session: Identifiable, Codable {
     let createdAt: Date
     var transcript: [SavedEntry]
     var chatMessages: [SavedChat]
+    var hasRecording: Bool
+    var recordingSegments: [RecordingSegment]
 
-    init(id: UUID = UUID(), name: String, appName: String, appBundleID: String, createdAt: Date = Date(), transcript: [SavedEntry] = [], chatMessages: [SavedChat] = []) {
+    init(id: UUID = UUID(), name: String, appName: String, appBundleID: String, createdAt: Date = Date(), transcript: [SavedEntry] = [], chatMessages: [SavedChat] = [], hasRecording: Bool = false, recordingSegments: [RecordingSegment] = []) {
         self.id = id
         self.name = name
         self.appName = appName
@@ -25,6 +27,28 @@ struct Session: Identifiable, Codable {
         self.createdAt = createdAt
         self.transcript = transcript
         self.chatMessages = chatMessages
+        self.hasRecording = hasRecording
+        self.recordingSegments = recordingSegments
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        appName = try c.decode(String.self, forKey: .appName)
+        appBundleID = try c.decode(String.self, forKey: .appBundleID)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        transcript = try c.decode([SavedEntry].self, forKey: .transcript)
+        chatMessages = try c.decode([SavedChat].self, forKey: .chatMessages)
+        hasRecording = try c.decodeIfPresent(Bool.self, forKey: .hasRecording) ?? false
+        recordingSegments = try c.decodeIfPresent([RecordingSegment].self, forKey: .recordingSegments) ?? []
+    }
+
+    func audioSeconds(for entry: SavedEntry) -> TimeInterval? {
+        guard let segment = recordingSegments.last(where: { entry.timestamp >= $0.wallClockStart }) else { return nil }
+        let offsetInSegment = entry.timestamp.timeIntervalSince(segment.wallClockStart)
+        let segmentAudioStart = Double(segment.audioByteOffset) / 32000.0
+        return segmentAudioStart + offsetInSegment
     }
 }
 

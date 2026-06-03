@@ -7,28 +7,53 @@ struct SessionWindow: View {
     @State private var chatInput = ""
     @State private var isEditingName = false
     @State private var editedName = ""
+    @State private var playback: AudioPlaybackEngine?
 
     private var session: Session? {
         manager.sessionStore.sessions.first { $0.id == sessionID }
+    }
+
+    private var highlightedEntryID: UUID? {
+        guard let playback, playback.state != .stopped,
+              let session,
+              let date = playback.currentDate(segments: session.recordingSegments) else { return nil }
+        return session.transcript.last(where: { $0.timestamp <= date })?.id
     }
 
     var body: some View {
         if let session {
             VStack(spacing: 0) {
                 headerView(session)
+                if let playback {
+                    AudioPlayerView(playback: playback)
+                }
                 Divider()
                 HSplitView {
-                    SessionTranscriptView(entries: session.transcript)
-                        .frame(minWidth: 250)
+                    SessionTranscriptView(
+                        entries: session.transcript,
+                        highlightedID: highlightedEntryID,
+                        onEntryTap: { entry in
+                            playback?.seekToEntry(entry, segments: session.recordingSegments)
+                            if playback?.state == .stopped { playback?.play() }
+                        }
+                    )
+                    .frame(minWidth: 250)
                     sessionChatView(session)
                         .frame(minWidth: 250)
                 }
             }
             .frame(minWidth: 600, minHeight: 400)
+            .onAppear { loadPlayback(session) }
         } else {
             Text("Session not found")
                 .frame(minWidth: 600, minHeight: 400)
         }
+    }
+
+    private func loadPlayback(_ session: Session) {
+        guard session.hasRecording else { return }
+        let url = manager.sessionStore.recordingURL(for: session.id)
+        playback = AudioPlaybackEngine(fileURL: url)
     }
 
     @ViewBuilder
@@ -161,6 +186,8 @@ struct SessionWindow: View {
 
 struct SessionTranscriptView: View {
     let entries: [SavedEntry]
+    var highlightedID: UUID? = nil
+    var onEntryTap: ((SavedEntry) -> Void)? = nil
     @State private var isAtBottom = true
 
     private var startTime: Date {
@@ -192,6 +219,12 @@ struct SessionTranscriptView: View {
                                     .textSelection(.enabled)
                             }
                         }
+                        .padding(.vertical, 2)
+                        .padding(.horizontal, 4)
+                        .background(entry.id == highlightedID ? Color.accentColor.opacity(0.12) : Color.clear)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .contentShape(Rectangle())
+                        .onTapGesture { onEntryTap?(entry) }
                         .id(entry.id)
                     }
                     Color.clear.frame(height: 1).id("session-transcript-bottom")
@@ -204,6 +237,12 @@ struct SessionTranscriptView: View {
                 guard isAtBottom else { return }
                 withAnimation(.easeOut(duration: 0.2)) {
                     proxy.scrollTo("session-transcript-bottom", anchor: .bottom)
+                }
+            }
+            .onChange(of: highlightedID) { _, newID in
+                guard let newID, isAtBottom else { return }
+                withAnimation(.easeOut(duration: 0.2)) {
+                    proxy.scrollTo(newID, anchor: .center)
                 }
             }
         }

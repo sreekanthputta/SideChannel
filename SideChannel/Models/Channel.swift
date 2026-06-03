@@ -22,6 +22,7 @@ final class Channel: Identifiable {
     var chatMessages: [ChatMessage] = []
     var isActive = true
     var sessionID: UUID?
+    var recordingSegments: [RecordingSegment] = []
 
     var fullTranscriptText: String {
         let successful = transcript.filter { !$0.isFailed }

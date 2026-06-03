@@ -8,6 +8,7 @@ final class ChannelManager {
     private let config: AppConfig
     private var appEngines: [UUID: AudioCaptureEngine] = [:]
     private var micEngines: [UUID: MicCaptureEngine] = [:]
+    private var recordingEngines: [UUID: AudioRecordingEngine] = [:]
     private var channelWindows: [UUID: NSWindow] = [:]
     private var sessionWindows: [UUID: NSWindow] = [:]
     private var settingsWindow: NSWindow?
@@ -55,6 +56,7 @@ final class ChannelManager {
     func addAppChannel(app: RunningApp) {
         let channel = Channel(name: app.name, app: app)
         channels.append(channel)
+        startRecording(channel: channel)
         startAppCapture(channel: channel)
         startMicCapture(channel: channel)
         openWindow(for: channel)
@@ -69,23 +71,28 @@ final class ChannelManager {
     func removeChannel(_ channel: Channel) {
         guard channel.isActive else { return }
         channel.isActive = false
+
+        let recorder = recordingEngines.removeValue(forKey: channel.id)
         Task {
             await appEngines[channel.id]?.stop()
             await micEngines[channel.id]?.stop()
             appEngines.removeValue(forKey: channel.id)
             micEngines.removeValue(forKey: channel.id)
+
+            let recordingResult = await recorder?.stop()
+            await MainActor.run {
+                if !channel.transcript.isEmpty {
+                    self.saveSession(from: channel, hasRecording: recordingResult != nil)
+                }
+            }
         }
         channelWindows[channel.id]?.close()
         channelWindows.removeValue(forKey: channel.id)
-
-        if !channel.transcript.isEmpty {
-            saveSession(from: channel)
-        }
         channels.removeAll { $0.id == channel.id }
         updateActivationPolicy()
     }
 
-    private func saveSession(from channel: Channel) {
+    private func saveSession(from channel: Channel, hasRecording: Bool = false) {
         let savedTranscript = channel.transcript.filter { !$0.isFailed }.map { $0.toSaved() }
         let savedChat = channel.chatMessages.map { $0.toSaved() }
 
@@ -93,6 +100,8 @@ final class ChannelManager {
            let idx = sessionStore.sessions.firstIndex(where: { $0.id == existingID }) {
             sessionStore.sessions[idx].transcript = savedTranscript
             sessionStore.sessions[idx].chatMessages = savedChat
+            if hasRecording { sessionStore.sessions[idx].hasRecording = true }
+            sessionStore.sessions[idx].recordingSegments = channel.recordingSegments
             sessionStore.save(sessionStore.sessions[idx])
         } else {
             let formatter = DateFormatter()
@@ -103,7 +112,9 @@ final class ChannelManager {
                 appName: channel.name,
                 appBundleID: channel.app.bundleID,
                 transcript: savedTranscript,
-                chatMessages: savedChat
+                chatMessages: savedChat,
+                hasRecording: hasRecording,
+                recordingSegments: channel.recordingSegments
             )
             sessionStore.save(session)
         }
@@ -253,7 +264,7 @@ final class ChannelManager {
 
         let channel = Channel(name: session.appName, app: runningApp)
         channel.sessionID = session.id
-        // Load existing transcript
+        channel.recordingSegments = session.recordingSegments
         channel.transcript = session.transcript.map {
             TranscriptEntry(timestamp: $0.timestamp, text: $0.text, speaker: $0.speakerEnum)
         }
@@ -261,6 +272,7 @@ final class ChannelManager {
             ChatMessage(role: $0.role == "user" ? .user : .assistant, content: $0.content)
         }
         channels.append(channel)
+        startRecording(channel: channel)
         startAppCapture(channel: channel)
         startMicCapture(channel: channel)
         openWindow(for: channel)
@@ -345,6 +357,27 @@ final class ChannelManager {
 
     // MARK: - Private
 
+    private func startRecording(channel: Channel) {
+        let sessionID = channel.sessionID ?? channel.id
+        let existingLength: Int
+        if channel.sessionID != nil {
+            let url = sessionStore.recordingURL(for: sessionID)
+            let fileSize = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+            existingLength = max(0, fileSize - 44)
+        } else {
+            existingLength = 0
+        }
+
+        let recorder = AudioRecordingEngine()
+        recordingEngines[channel.id] = recorder
+        Task {
+            let startTime = try await recorder.start(sessionID: sessionID, existingLength: existingLength)
+            await MainActor.run {
+                channel.recordingSegments.append(RecordingSegment(wallClockStart: startTime, audioByteOffset: existingLength))
+            }
+        }
+    }
+
     private func startAppCapture(channel: Channel) {
         let engine = AudioCaptureEngine()
         appEngines[channel.id] = engine
@@ -360,6 +393,7 @@ final class ChannelManager {
                 },
                 onChunk: { [weak self] chunk in
                     guard let self, !channel.isMeetingMuted else { return }
+                    Task { await self.recordingEngines[channel.id]?.writeChunk(chunk) }
                     self.transcribe(chunk: chunk, channel: channel, speaker: .meeting)
                 }
             )
@@ -395,6 +429,7 @@ final class ChannelManager {
                 },
                 onChunk: { [weak self] chunk in
                     guard let self, !channel.isMicMuted else { return }
+                    Task { await self.recordingEngines[channel.id]?.writeChunk(chunk) }
                     self.transcribe(chunk: chunk, channel: channel, speaker: .me)
                 }
             )
