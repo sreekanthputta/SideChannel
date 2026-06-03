@@ -21,7 +21,12 @@ final class SessionStore {
             .filter { $0.pathExtension == "json" }
             .compactMap { url -> Session? in
                 guard let data = try? Data(contentsOf: url) else { return nil }
-                return try? decoder.decode(Session.self, from: data)
+                do {
+                    return try decoder.decode(Session.self, from: data)
+                } catch {
+                    Log.error("Session decode failed \(url.lastPathComponent): \(error)")
+                    return nil
+                }
             }
             .sorted { $0.createdAt > $1.createdAt }
     }

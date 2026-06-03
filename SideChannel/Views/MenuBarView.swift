@@ -71,52 +71,45 @@ struct MenuBarView: View {
             Divider()
 
             // History
-            if !manager.sessionStore.sessions.isEmpty {
-                Text("History")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 2)
+            Text("History")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .padding(.top, 2)
 
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 4) {
-                        ForEach(manager.sessionStore.sessions) { session in
-                            HStack(spacing: 6) {
-                                Button {
-                                    manager.openSession(session)
-                                } label: {
-                                    HStack {
-                                        Image(systemName: "doc.text")
-                                            .frame(width: 14)
-                                        VStack(alignment: .leading, spacing: 1) {
-                                            Text(session.name)
-                                                .lineLimit(1)
-                                            Text(session.createdAt.relativeString)
-                                                .font(.caption2)
-                                                .foregroundStyle(.tertiary)
-                                        }
-                                    }
-                                }
-                                .buttonStyle(.plain)
-
-                                Spacer()
-
-                                Button {
-                                    manager.sessionStore.delete(id: session.id)
-                                } label: {
-                                    Image(systemName: "trash")
-                                        .foregroundStyle(.secondary)
-                                }
-                                .buttonStyle(.plain)
-                                .help("Delete session")
+            ForEach(manager.sessionStore.sessions.prefix(10)) { session in
+                HStack(spacing: 6) {
+                    Button {
+                        manager.openSession(session)
+                    } label: {
+                        HStack {
+                            Image(systemName: "doc.text")
+                                .frame(width: 14)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(session.name)
+                                    .lineLimit(1)
+                                Text(session.createdAt.relativeString)
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
                             }
-                            .font(.caption)
                         }
                     }
-                }
-                .frame(maxHeight: 200)
+                    .buttonStyle(.plain)
 
-                Divider()
+                    Spacer()
+
+                    Button {
+                        manager.sessionStore.delete(id: session.id)
+                    } label: {
+                        Image(systemName: "trash")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Delete session")
+                }
+                .font(.caption)
             }
+
+            Divider()
 
             // Add channel
             Button("Add Meeting Channel...") {
