@@ -122,6 +122,10 @@ struct MenuBarView: View {
                 showingAppPicker = true
             }
 
+            Button("Import Teams Meeting...") {
+                manager.showTeamsImport()
+            }
+
             Divider()
 
             Button("Settings...") {

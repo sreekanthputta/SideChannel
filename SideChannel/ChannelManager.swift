@@ -12,6 +12,7 @@ final class ChannelManager {
     private var channelWindows: [UUID: NSWindow] = [:]
     private var sessionWindows: [UUID: NSWindow] = [:]
     private var settingsWindow: NSWindow?
+    private var teamsImportWindow: NSWindow?
 
     init(config: AppConfig) {
         self.config = config
@@ -217,6 +218,31 @@ final class ChannelManager {
         settingsWindow = window
     }
 
+    func showTeamsImport() {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+
+        if let window = teamsImportWindow {
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let view = TeamsImportView(manager: self)
+        let hosting = NSHostingController(rootView: view)
+        let window = NSWindow(contentViewController: hosting)
+        window.title = "Import Teams Meeting"
+        window.styleMask = [.titled, .closable]
+        window.setContentSize(NSSize(width: 400, height: 200))
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        teamsImportWindow = window
+
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            self?.teamsImportWindow = nil
+            self?.updateActivationPolicy()
+        }
+    }
+
     // MARK: - Sessions
 
     func openSession(_ session: Session) {
@@ -279,6 +305,23 @@ final class ChannelManager {
         openWindow(for: channel)
     }
 
+
+    func importTeamsMeeting(url: String) async throws {
+        let importer = TeamsImporter()
+        let result = try await importer.fetchTranscript(url: url)
+
+        let session = Session(
+            name: result.name,
+            appName: "Microsoft Teams",
+            appBundleID: "com.microsoft.teams2",
+            transcript: result.entries
+        )
+
+        await MainActor.run {
+            sessionStore.save(session)
+            openSession(session)
+        }
+    }
 
     func sendSessionChat(sessionID: UUID, message: String) {
         guard let idx = sessionStore.sessions.firstIndex(where: { $0.id == sessionID }) else { return }
