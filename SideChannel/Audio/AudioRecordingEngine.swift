@@ -39,7 +39,7 @@ actor AudioRecordingEngine {
             fileHandle?.seekToEndOfFile()
         } else {
             FileManager.default.createFile(atPath: url.path, contents: nil)
-            fileHandle = try FileHandle(forWritingTo: url)
+            fileHandle = try FileHandle(forUpdating: url)
             writeWAVHeader(dataSize: 0)
             currentFileLength = 0
         }
