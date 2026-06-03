@@ -1,6 +1,6 @@
 cask "sidechannel" do
-  version "1.6.0"
-  sha256 "4474e4e5841c86b0f367253194140419694cb689e2f3a50e837973cd71651e52"
+  version "1.7.0"
+  sha256 "2a788b4bf6d202cf37a7b9341163ae8709a1cdd3e8f4c8857d28eff41d8de2e3"
 
   token = `/opt/homebrew/bin/gh auth token --hostname github.concur.com 2>/dev/null`.strip
   json = `/usr/bin/curl -sH "Authorization: token #{token}" "https://github.concur.com/api/v3/repos/sreekanth-putta/SideChannel/releases/tags/v#{version}"`
