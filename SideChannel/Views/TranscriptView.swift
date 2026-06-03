@@ -3,13 +3,17 @@ import SwiftUI
 struct TranscriptView: View {
     let entries: [TranscriptEntry]
 
+    private var startTime: Date {
+        entries.first?.timestamp ?? Date()
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(entries) { entry in
                         HStack(alignment: .top, spacing: 8) {
-                            Text(entry.timeString)
+                            Text(entry.relativeTime(from: startTime))
                                 .font(.system(.caption, design: .monospaced))
                                 .foregroundStyle(.tertiary)
                                 .frame(width: 55, alignment: .leading)

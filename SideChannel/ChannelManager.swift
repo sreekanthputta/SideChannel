@@ -297,8 +297,10 @@ final class ChannelManager {
                 return
             }
 
-            let transcriptText = sessionStore.sessions[idx].transcript.map {
-                "[\($0.speakerEnum.label)] \($0.text)"
+            let entries = sessionStore.sessions[idx].transcript
+            let start = entries.first?.timestamp ?? Date()
+            let transcriptText = entries.map {
+                "[\($0.relativeTime(from: start))] \($0.speakerEnum.label): \($0.text)"
             }.joined(separator: "\n")
 
             let systemPrompt = """

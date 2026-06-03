@@ -6,15 +6,13 @@ struct TranscriptEntry: Identifiable {
     let text: String
     let speaker: Speaker
 
-    var timeString: String {
-        Self.formatter.string(from: timestamp)
+    func relativeTime(from start: Date) -> String {
+        let elapsed = Int(timestamp.timeIntervalSince(start))
+        let h = elapsed / 3600
+        let m = (elapsed % 3600) / 60
+        let s = elapsed % 60
+        return String(format: "%02d:%02d:%02d", h, m, s)
     }
-
-    private static let formatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm:ss"
-        return f
-    }()
 
     func toSaved() -> SavedEntry {
         SavedEntry(timestamp: timestamp, text: text, speaker: speaker == .me ? "me" : "meeting")

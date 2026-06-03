@@ -142,8 +142,9 @@ struct SessionWindow: View {
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
+        let start = session.transcript.first?.timestamp ?? Date()
         let text = session.transcript.map { entry in
-            "[\(entry.speakerEnum.label) \(entry.timeString)] \(entry.text)"
+            "[\(entry.relativeTime(from: start))] \(entry.speakerEnum.label): \(entry.text)"
         }.joined(separator: "\n")
 
         try? text.write(to: url, atomically: true, encoding: .utf8)
@@ -153,13 +154,17 @@ struct SessionWindow: View {
 struct SessionTranscriptView: View {
     let entries: [SavedEntry]
 
+    private var startTime: Date {
+        entries.first?.timestamp ?? Date()
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(entries) { entry in
                         HStack(alignment: .top, spacing: 8) {
-                            Text(entry.timeString)
+                            Text(entry.relativeTime(from: startTime))
                                 .font(.caption)
                                 .fontDesign(.monospaced)
                                 .foregroundStyle(.tertiary)

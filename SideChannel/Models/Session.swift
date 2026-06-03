@@ -45,15 +45,13 @@ struct SavedEntry: Identifiable, Codable {
         speaker == "me" ? .me : .meeting
     }
 
-    var timeString: String {
-        Self.formatter.string(from: timestamp)
+    func relativeTime(from start: Date) -> String {
+        let elapsed = max(0, Int(timestamp.timeIntervalSince(start)))
+        let h = elapsed / 3600
+        let m = (elapsed % 3600) / 60
+        let s = elapsed % 60
+        return String(format: "%02d:%02d:%02d", h, m, s)
     }
-
-    private static let formatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm:ss"
-        return f
-    }()
 }
 
 struct SavedChat: Identifiable, Codable {

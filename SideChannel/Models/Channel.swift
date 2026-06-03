@@ -23,7 +23,8 @@ final class Channel: Identifiable {
     var isActive = true
 
     var fullTranscriptText: String {
-        transcript.map { "[\($0.speaker.label)] \($0.text)" }.joined(separator: "\n")
+        let start = transcript.first?.timestamp ?? Date()
+        return transcript.map { "[\($0.relativeTime(from: start))] \($0.speaker.label): \($0.text)" }.joined(separator: "\n")
     }
 
     static let globalAudioBundles = [
