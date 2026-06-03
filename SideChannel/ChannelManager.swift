@@ -108,6 +108,7 @@ final class ChannelManager {
             formatter.dateFormat = "MMM d, h:mm a"
             let name = "\(channel.name) — \(formatter.string(from: Date()))"
             let session = Session(
+                id: channel.id,
                 name: name,
                 appName: channel.name,
                 appBundleID: channel.app.bundleID,
@@ -371,9 +372,14 @@ final class ChannelManager {
         let recorder = AudioRecordingEngine()
         recordingEngines[channel.id] = recorder
         Task {
-            let startTime = try await recorder.start(sessionID: sessionID, existingLength: existingLength)
-            await MainActor.run {
-                channel.recordingSegments.append(RecordingSegment(wallClockStart: startTime, audioByteOffset: existingLength))
+            do {
+                let startTime = try await recorder.start(sessionID: sessionID, existingLength: existingLength)
+                await MainActor.run {
+                    channel.recordingSegments.append(RecordingSegment(wallClockStart: startTime, audioByteOffset: existingLength))
+                }
+                Log.info("Recording started for [\(channel.name)] → \(sessionID.uuidString).wav")
+            } catch {
+                Log.error("Recording start failed: \(error)")
             }
         }
     }
