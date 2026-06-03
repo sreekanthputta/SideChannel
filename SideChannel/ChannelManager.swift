@@ -209,8 +209,6 @@ final class ChannelManager {
     }
 
     private func transcribe(chunk: AudioChunk, channel: Channel, speaker: Speaker) {
-        saveDebugAudio(data: chunk.data, channel: channel, speaker: speaker)
-
         Task {
             guard let adapter = config.makeSpeechAdapter() else {
                 Log.error("No speech adapter configured")
@@ -236,22 +234,6 @@ final class ChannelManager {
                 Log.error("Transcription failed: \(error)")
             }
         }
-    }
-
-    private func saveDebugAudio(data: Data, channel: Channel, speaker: Speaker) {
-        let dir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".sidechannel/debug_audio")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH-mm-ss-SSS"
-        let timestamp = formatter.string(from: Date())
-        let safeName = channel.name.replacingOccurrences(of: " ", with: "_").lowercased()
-        let filename = "\(safeName)_\(speaker.label.lowercased())_\(timestamp).wav"
-
-        let fileURL = dir.appendingPathComponent(filename)
-        try? data.write(to: fileURL)
-        Log.info("Debug audio: \(filename) (\(data.count) bytes)")
     }
 
     private func openWindow(for channel: Channel) {
