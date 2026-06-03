@@ -28,9 +28,7 @@ struct SettingsView: View {
                     Text("SAP AI Core").tag("sap_ai_core")
                 }
 
-                if config.llmAdapter == "groq" {
-                    TextField("Model", text: $config.llmModel)
-                }
+                TextField("Model", text: $config.llmModel)
             }
 
             Section("Audio") {

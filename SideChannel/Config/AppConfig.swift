@@ -64,25 +64,45 @@ final class AppConfig {
         }
     }
 
-    func makeSpeechAdapter() -> (any SpeechAdapter)? {
-        switch transcriptionAdapter {
-        case "groq":
-            return GroqWhisperAdapter(apiKey: groqApiKey)
-        case "sap_ai_core":
-            return try? SAPAICoreWhisperAdapter(credentialsJson: sapCredentials)
-        default:
-            return nil
+    private var cachedSpeech: (any SpeechAdapter)?
+    private var cachedLLM: (any LLMAdapter)?
+    private var cachedSpeechKey = ""
+    private var cachedLLMKey = ""
+
+    func warmupAdapters() async {
+        if let sap = makeSpeechAdapter() as? SAPAICoreWhisperAdapter {
+            await sap.warmup()
+        }
+        if let sap = makeLLMAdapter() as? SAPAICoreLLMAdapter {
+            await sap.warmup()
         }
     }
 
-    func makeLLMAdapter() -> (any LLMAdapter)? {
-        switch llmAdapter {
-        case "groq":
-            return GroqLLMAdapter(apiKey: groqApiKey, model: llmModel)
-        case "sap_ai_core":
-            return try? SAPAICoreLLMAdapter(credentialsJson: sapCredentials)
-        default:
-            return nil
+    func makeSpeechAdapter() -> (any SpeechAdapter)? {
+        let key = "\(transcriptionAdapter)|\(groqApiKey)|\(sapCredentials)"
+        if key == cachedSpeechKey, let cached = cachedSpeech { return cached }
+        let adapter: (any SpeechAdapter)?
+        switch transcriptionAdapter {
+        case "groq": adapter = GroqWhisperAdapter(apiKey: groqApiKey)
+        case "sap_ai_core": adapter = try? SAPAICoreWhisperAdapter(credentialsJson: sapCredentials)
+        default: adapter = nil
         }
+        cachedSpeech = adapter
+        cachedSpeechKey = key
+        return adapter
+    }
+
+    func makeLLMAdapter() -> (any LLMAdapter)? {
+        let key = "\(llmAdapter)|\(groqApiKey)|\(sapCredentials)|\(llmModel)"
+        if key == cachedLLMKey, let cached = cachedLLM { return cached }
+        let adapter: (any LLMAdapter)?
+        switch llmAdapter {
+        case "groq": adapter = GroqLLMAdapter(apiKey: groqApiKey, model: llmModel)
+        case "sap_ai_core": adapter = try? SAPAICoreLLMAdapter(credentialsJson: sapCredentials, model: llmModel)
+        default: adapter = nil
+        }
+        cachedLLM = adapter
+        cachedLLMKey = key
+        return adapter
     }
 }

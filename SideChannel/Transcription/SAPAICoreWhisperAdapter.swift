@@ -4,17 +4,23 @@ final class SAPAICoreWhisperAdapter: SpeechAdapter {
     let name = "SAP AI Core"
     private let credentials: SAPCredentials
     private var tokenCache: TokenCache
+    private var cachedDeploymentId: String?
 
     init(credentialsJson: String) throws {
         credentials = try JSONDecoder().decode(SAPCredentials.self, from: Data(credentialsJson.utf8))
         tokenCache = TokenCache()
     }
 
+    func warmup() async {
+        _ = try? await getToken()
+        _ = try? await getDeploymentId()
+    }
+
     func transcribe(audioData: Data, language: String? = nil) async throws -> [TranscribedSegment] {
         guard !audioData.isEmpty else { return [] }
 
         let token = try await getToken()
-        let deploymentId = try await findDeployment(token: token, model: "whisper")
+        let deploymentId = try await getDeploymentId()
 
         let boundary = UUID().uuidString
         var body = Data()
@@ -72,7 +78,7 @@ final class SAPAICoreWhisperAdapter: SpeechAdapter {
         let basic = Data("\(credentials.clientid):\(credentials.clientsecret)".utf8).base64EncodedString()
         request.setValue("Basic \(basic)", forHTTPHeaderField: "Authorization")
 
-        let (data, _) = try await URLSession.shared.data(for: request)
+        let (data, _) = try await retry { try await URLSession.shared.data(for: request) }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let token = json["access_token"] as? String else {
             throw SpeechAdapterError.authFailed("Invalid token response")
@@ -83,13 +89,16 @@ final class SAPAICoreWhisperAdapter: SpeechAdapter {
         return token
     }
 
-    private func findDeployment(token: String, model: String) async throws -> String {
+    private func getDeploymentId() async throws -> String {
+        if let cached = cachedDeploymentId { return cached }
+
+        let token = try await getToken()
         let url = URL(string: "\(credentials.serviceurls.AI_API_URL)/v2/lm/deployments?scenarioId=foundation-models&status=RUNNING")!
         var request = URLRequest(url: url)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("default", forHTTPHeaderField: "AI-Resource-Group")
 
-        let (data, _) = try await URLSession.shared.data(for: request)
+        let (data, _) = try await retry { try await URLSession.shared.data(for: request) }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let resources = json["resources"] as? [[String: Any]] else {
             throw SpeechAdapterError.authFailed("Invalid deployments response")
@@ -98,11 +107,28 @@ final class SAPAICoreWhisperAdapter: SpeechAdapter {
         for dep in resources {
             guard let id = dep["id"] as? String else { continue }
             if let configName = dep["configurationName"] as? String,
-               configName.localizedCaseInsensitiveContains(model) {
+               configName.localizedCaseInsensitiveContains("whisper") {
+                cachedDeploymentId = id
                 return id
             }
         }
-        throw SpeechAdapterError.authFailed("No '\(model)' deployment found")
+        throw SpeechAdapterError.authFailed("No 'whisper' deployment found")
+    }
+
+    private func retry<T>(maxAttempts: Int = 3, _ block: () async throws -> T) async throws -> T {
+        var lastError: Error?
+        for attempt in 1...maxAttempts {
+            do {
+                return try await block()
+            } catch {
+                lastError = error
+                Log.error("SAP AI Core Whisper retry \(attempt)/\(maxAttempts): \(error.localizedDescription)")
+                if attempt < maxAttempts {
+                    try? await Task.sleep(for: .seconds(Double(attempt)))
+                }
+            }
+        }
+        throw lastError!
     }
 }
 

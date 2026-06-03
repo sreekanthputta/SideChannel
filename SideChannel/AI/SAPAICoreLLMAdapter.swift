@@ -1,18 +1,25 @@
 import Foundation
 
-struct SAPAICoreLLMAdapter: LLMAdapter {
+final class SAPAICoreLLMAdapter: LLMAdapter {
     let name = "SAP AI Core"
     private let credentials: SAPCredentials
     private let model: String
+    private var tokenCache = TokenCache()
+    private var cachedDeploymentId: String?
 
     init(credentialsJson: String, model: String = "gpt-4") throws {
         credentials = try JSONDecoder().decode(SAPCredentials.self, from: Data(credentialsJson.utf8))
         self.model = model
     }
 
+    func warmup() async {
+        _ = try? await getToken()
+        _ = try? await getDeploymentId()
+    }
+
     func chat(messages: [LLMMessage]) async throws -> String {
         let token = try await getToken()
-        let deploymentId = try await findDeployment(token: token)
+        let deploymentId = try await getDeploymentId()
 
         let body: [String: Any] = [
             "messages": messages.map { ["role": $0.role, "content": $0.content] },
@@ -45,6 +52,10 @@ struct SAPAICoreLLMAdapter: LLMAdapter {
     }
 
     private func getToken() async throws -> String {
+        if let cached = tokenCache.token, Date() < tokenCache.expiry {
+            return cached
+        }
+
         let url = URL(string: "\(credentials.url)/oauth/token?grant_type=client_credentials")!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -52,21 +63,27 @@ struct SAPAICoreLLMAdapter: LLMAdapter {
         let basic = Data("\(credentials.clientid):\(credentials.clientsecret)".utf8).base64EncodedString()
         request.setValue("Basic \(basic)", forHTTPHeaderField: "Authorization")
 
-        let (data, _) = try await URLSession.shared.data(for: request)
+        let (data, _) = try await retry { try await URLSession.shared.data(for: request) }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let token = json["access_token"] as? String else {
             throw LLMError.apiError(0, "Token request failed")
         }
+
+        let expiry = Date().addingTimeInterval((json["expires_in"] as? Double ?? 43200) - 60)
+        tokenCache = TokenCache(token: token, expiry: expiry)
         return token
     }
 
-    private func findDeployment(token: String) async throws -> String {
+    private func getDeploymentId() async throws -> String {
+        if let cached = cachedDeploymentId { return cached }
+
+        let token = try await getToken()
         let url = URL(string: "\(credentials.serviceurls.AI_API_URL)/v2/lm/deployments?scenarioId=foundation-models&status=RUNNING")!
         var request = URLRequest(url: url)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("default", forHTTPHeaderField: "AI-Resource-Group")
 
-        let (data, _) = try await URLSession.shared.data(for: request)
+        let (data, _) = try await retry { try await URLSession.shared.data(for: request) }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let resources = json["resources"] as? [[String: Any]] else {
             throw LLMError.apiError(0, "Failed to list deployments")
@@ -76,9 +93,26 @@ struct SAPAICoreLLMAdapter: LLMAdapter {
             guard let id = dep["id"] as? String else { continue }
             if let configName = dep["configurationName"] as? String,
                configName.localizedCaseInsensitiveContains(model) {
+                cachedDeploymentId = id
                 return id
             }
         }
         throw LLMError.apiError(0, "No '\(model)' deployment found")
+    }
+
+    private func retry<T>(maxAttempts: Int = 3, _ block: () async throws -> T) async throws -> T {
+        var lastError: Error?
+        for attempt in 1...maxAttempts {
+            do {
+                return try await block()
+            } catch {
+                lastError = error
+                Log.error("SAP AI Core retry \(attempt)/\(maxAttempts): \(error.localizedDescription)")
+                if attempt < maxAttempts {
+                    try? await Task.sleep(for: .seconds(Double(attempt)))
+                }
+            }
+        }
+        throw lastError!
     }
 }

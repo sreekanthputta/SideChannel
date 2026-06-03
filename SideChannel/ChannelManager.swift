@@ -44,6 +44,7 @@ final class ChannelManager {
         startAppCapture(channel: channel)
         startMicCapture(channel: channel)
         openWindow(for: channel)
+        Task { await config.warmupAdapters() }
     }
 
     func focusChannel(_ channel: Channel) {
