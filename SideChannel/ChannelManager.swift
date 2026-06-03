@@ -72,17 +72,27 @@ final class ChannelManager {
     }
 
     private func saveSession(from channel: Channel) {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMM d, h:mm a"
-        let name = "\(channel.name) — \(formatter.string(from: Date()))"
-        let session = Session(
-            name: name,
-            appName: channel.name,
-            appBundleID: channel.app.bundleID,
-            transcript: channel.transcript.map { $0.toSaved() },
-            chatMessages: channel.chatMessages.map { $0.toSaved() }
-        )
-        sessionStore.save(session)
+        let savedTranscript = channel.transcript.map { $0.toSaved() }
+        let savedChat = channel.chatMessages.map { $0.toSaved() }
+
+        if let existingID = channel.sessionID,
+           let idx = sessionStore.sessions.firstIndex(where: { $0.id == existingID }) {
+            sessionStore.sessions[idx].transcript = savedTranscript
+            sessionStore.sessions[idx].chatMessages = savedChat
+            sessionStore.save(sessionStore.sessions[idx])
+        } else {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "MMM d, h:mm a"
+            let name = "\(channel.name) — \(formatter.string(from: Date()))"
+            let session = Session(
+                name: name,
+                appName: channel.name,
+                appBundleID: channel.app.bundleID,
+                transcript: savedTranscript,
+                chatMessages: savedChat
+            )
+            sessionStore.save(session)
+        }
     }
 
     func toggleSystemAudio(channel: Channel) {
@@ -197,7 +207,6 @@ final class ChannelManager {
     }
 
     func resumeSession(_ session: Session) {
-        // Find a running app matching the session's bundle
         guard let app = NSWorkspace.shared.runningApplications.first(where: {
             $0.bundleIdentifier == session.appBundleID
         }) else {
@@ -212,76 +221,25 @@ final class ChannelManager {
             icon: app.icon
         )
 
-        let engine = AudioCaptureEngine()
-        appEngines[session.id] = engine
-        Task {
-            await engine.setCallbacks(
-                onLevel: { _ in },
-                onChunk: { [weak self] chunk in
-                    self?.transcribeForSession(chunk: chunk, sessionID: session.id, speaker: .meeting)
-                }
-            )
-            do {
-                try await engine.startSystemCaptureExcluding(allExcept: runningApp.bundleID)
-                Log.info("Resumed app capture for session [\(session.name)]")
-            } catch {
-                Log.error("Resume app capture failed: \(error)")
-            }
-        }
+        // Close session window, open as live channel
+        sessionWindows[session.id]?.close()
+        sessionWindows.removeValue(forKey: session.id)
 
-        let mic = MicCaptureEngine()
-        micEngines[session.id] = mic
-        Task {
-            await mic.setCallbacks(
-                onLevel: { _ in },
-                onChunk: { [weak self] chunk in
-                    self?.transcribeForSession(chunk: chunk, sessionID: session.id, speaker: .me)
-                }
-            )
-            do {
-                try await mic.start()
-                Log.info("Resumed mic capture for session [\(session.name)]")
-            } catch {
-                Log.error("Resume mic capture failed: \(error)")
-            }
+        let channel = Channel(name: session.appName, app: runningApp)
+        channel.sessionID = session.id
+        // Load existing transcript
+        channel.transcript = session.transcript.map {
+            TranscriptEntry(timestamp: $0.timestamp, text: $0.text, speaker: $0.speakerEnum)
         }
+        channel.chatMessages = session.chatMessages.map {
+            ChatMessage(role: $0.role == "user" ? .user : .assistant, content: $0.content)
+        }
+        channels.append(channel)
+        startAppCapture(channel: channel)
+        startMicCapture(channel: channel)
+        openWindow(for: channel)
     }
 
-    func pauseSession(_ session: Session) {
-        Task {
-            await appEngines[session.id]?.stop()
-            await micEngines[session.id]?.stop()
-            appEngines.removeValue(forKey: session.id)
-            micEngines.removeValue(forKey: session.id)
-        }
-        sessionStore.save(session)
-    }
-
-    private func transcribeForSession(chunk: AudioChunk, sessionID: UUID, speaker: Speaker) {
-        Task {
-            guard let adapter = config.makeSpeechAdapter() else { return }
-            do {
-                let segments = try await adapter.transcribe(audioData: chunk.data, language: config.language)
-                let entries = segments.map { seg in
-                    SavedEntry(
-                        timestamp: chunk.startTime.addingTimeInterval(seg.startOffset),
-                        text: seg.text,
-                        speaker: speaker == .me ? "me" : "meeting"
-                    )
-                }
-                guard !entries.isEmpty else { return }
-                await MainActor.run {
-                    // Update the session in the store
-                    if let idx = sessionStore.sessions.firstIndex(where: { $0.id == sessionID }) {
-                        sessionStore.sessions[idx].transcript.append(contentsOf: entries)
-                        sessionStore.save(sessionStore.sessions[idx])
-                    }
-                }
-            } catch {
-                Log.error("Session transcription failed: \(error)")
-            }
-        }
-    }
 
     func sendSessionChat(sessionID: UUID, message: String) {
         guard let idx = sessionStore.sessions.firstIndex(where: { $0.id == sessionID }) else { return }

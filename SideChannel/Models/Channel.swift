@@ -21,6 +21,7 @@ final class Channel: Identifiable {
     var transcript: [TranscriptEntry] = []
     var chatMessages: [ChatMessage] = []
     var isActive = true
+    var sessionID: UUID?
 
     var fullTranscriptText: String {
         let start = transcript.first?.timestamp ?? Date()

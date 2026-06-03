@@ -5,7 +5,6 @@ struct SessionWindow: View {
     @Bindable var manager: ChannelManager
     let sessionID: UUID
     @State private var chatInput = ""
-    @State private var isRecording = false
     @State private var isEditingName = false
     @State private var editedName = ""
 
@@ -71,19 +70,14 @@ struct SessionWindow: View {
             .controlSize(.small)
 
             Button {
-                isRecording.toggle()
-                if isRecording {
-                    manager.resumeSession(session)
-                } else {
-                    manager.pauseSession(session)
-                }
+                manager.resumeSession(session)
             } label: {
-                Label(isRecording ? "Stop" : "Resume", systemImage: isRecording ? "stop.fill" : "record.circle")
+                Label("Resume", systemImage: "record.circle")
                     .font(.caption)
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .tint(isRecording ? .red : .green)
+            .tint(.green)
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
