@@ -26,9 +26,14 @@ final class Channel: Identifiable {
         transcript.map { "[\($0.speaker.label)] \($0.text)" }.joined(separator: "\n")
     }
 
+    static let globalAudioBundles = [
+        "com.microsoft.teams2",
+    ]
+
     init(name: String, app: RunningApp) {
         self.name = name
         self.app = app
+        self.useSystemAudio = Self.globalAudioBundles.contains(where: { app.bundleID.hasPrefix($0) })
     }
 }
 
