@@ -15,14 +15,24 @@ actor AudioCaptureEngine {
         self.onAudioChunk = onChunk
     }
 
-    func startAppCapture(pid: pid_t) async throws {
+    func startAppCapture(pid: pid_t, bundleID: String? = nil) async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        guard let app = content.applications.first(where: { $0.processID == pid }) else {
+
+        let resolvedBundleID: String
+        if let bundleID {
+            resolvedBundleID = bundleID
+        } else if let mainApp = content.applications.first(where: { $0.processID == pid }) {
+            resolvedBundleID = mainApp.bundleIdentifier
+        } else {
             throw CaptureError.appNotFound
         }
 
+        let allApps = content.applications.filter { $0.bundleIdentifier == resolvedBundleID }
+        guard !allApps.isEmpty else { throw CaptureError.appNotFound }
+        Log.info("Capturing \(allApps.count) process(es) for bundle \(resolvedBundleID)")
+
         guard let display = content.displays.first else { throw CaptureError.noDisplay }
-        let appFilter = SCContentFilter(display: display, including: [app], exceptingWindows: [])
+        let appFilter = SCContentFilter(display: display, including: allApps, exceptingWindows: [])
 
         let config = SCStreamConfiguration()
         config.capturesAudio = true

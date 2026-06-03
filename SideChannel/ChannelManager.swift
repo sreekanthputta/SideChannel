@@ -167,7 +167,7 @@ final class ChannelManager {
             )
 
             do {
-                try await engine.startAppCapture(pid: channel.app.id)
+                try await engine.startAppCapture(pid: channel.app.id, bundleID: channel.app.bundleID)
                 await MainActor.run { channel.meetingError = nil }
                 Log.info("App capture started for [\(channel.name)]")
             } catch {
