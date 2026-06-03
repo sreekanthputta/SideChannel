@@ -6,6 +6,7 @@ final class SAPAICoreLLMAdapter: LLMAdapter {
     private let model: String
     private var tokenCache = TokenCache()
     private var cachedDeploymentId: String?
+    private var isAnthropicModel = false
 
     init(credentialsJson: String, model: String = "gpt-4") throws {
         credentials = try JSONDecoder().decode(SAPCredentials.self, from: Data(credentialsJson.utf8))
@@ -21,19 +22,34 @@ final class SAPAICoreLLMAdapter: LLMAdapter {
         let token = try await getToken()
         let deploymentId = try await getDeploymentId()
 
-        let body: [String: Any] = [
-            "messages": messages.map { ["role": $0.role, "content": $0.content] },
-            "temperature": 0.3,
-            "max_tokens": 1024
-        ]
+        let baseURL = "\(credentials.serviceurls.AI_API_URL)/v2/inference/deployments/\(deploymentId)"
 
-        let url = URL(string: "\(credentials.serviceurls.AI_API_URL)/v2/inference/deployments/\(deploymentId)/chat/completions?api-version=2024-02-01")!
-        var request = URLRequest(url: url)
+        var request: URLRequest
+        if isAnthropicModel {
+            let url = URL(string: "\(baseURL)/invoke?api-version=2024-02-01")!
+            let body: [String: Any] = [
+                "anthropic_version": "bedrock-2023-05-31",
+                "max_tokens": 1024,
+                "messages": messages.filter { $0.role != "system" }.map { ["role": $0.role, "content": $0.content] },
+                "system": messages.first(where: { $0.role == "system" })?.content ?? ""
+            ]
+            request = URLRequest(url: url)
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        } else {
+            let url = URL(string: "\(baseURL)/chat/completions?api-version=2024-02-01")!
+            let body: [String: Any] = [
+                "messages": messages.map { ["role": $0.role, "content": $0.content] },
+                "temperature": 0.3,
+                "max_tokens": 1024
+            ]
+            request = URLRequest(url: url)
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+
         request.httpMethod = "POST"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("default", forHTTPHeaderField: "AI-Resource-Group")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -41,14 +57,22 @@ final class SAPAICoreLLMAdapter: LLMAdapter {
             throw LLMError.apiError(status, String(data: data, encoding: .utf8) ?? "")
         }
 
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let choices = json["choices"] as? [[String: Any]],
-              let message = choices.first?["message"] as? [String: Any],
-              let content = message["content"] as? String else {
-            throw LLMError.apiError(0, "Invalid response format")
+        if isAnthropicModel {
+            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let content = json["content"] as? [[String: Any]],
+                  let text = content.first?["text"] as? String else {
+                throw LLMError.apiError(0, "Invalid Anthropic response format")
+            }
+            return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let choices = json["choices"] as? [[String: Any]],
+                  let message = choices.first?["message"] as? [String: Any],
+                  let content = message["content"] as? String else {
+                throw LLMError.apiError(0, "Invalid response format")
+            }
+            return content.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-
-        return content.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func getToken() async throws -> String {
@@ -94,6 +118,7 @@ final class SAPAICoreLLMAdapter: LLMAdapter {
             if let configName = dep["configurationName"] as? String,
                configName.localizedCaseInsensitiveContains(model) {
                 cachedDeploymentId = id
+                isAnthropicModel = configName.localizedCaseInsensitiveContains("anthropic")
                 return id
             }
         }
