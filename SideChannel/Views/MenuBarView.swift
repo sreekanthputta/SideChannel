@@ -77,38 +77,43 @@ struct MenuBarView: View {
                     .foregroundStyle(.secondary)
                     .padding(.top, 2)
 
-                ForEach(manager.sessionStore.sessions.prefix(8)) { session in
-                    HStack(spacing: 6) {
-                        Button {
-                            manager.openSession(session)
-                        } label: {
-                            HStack {
-                                Image(systemName: "doc.text")
-                                    .frame(width: 14)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(session.name)
-                                        .lineLimit(1)
-                                    Text(session.createdAt.relativeString)
-                                        .font(.caption2)
-                                        .foregroundStyle(.tertiary)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        ForEach(manager.sessionStore.sessions) { session in
+                            HStack(spacing: 6) {
+                                Button {
+                                    manager.openSession(session)
+                                } label: {
+                                    HStack {
+                                        Image(systemName: "doc.text")
+                                            .frame(width: 14)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(session.name)
+                                                .lineLimit(1)
+                                            Text(session.createdAt.relativeString)
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                    }
                                 }
+                                .buttonStyle(.plain)
+
+                                Spacer()
+
+                                Button {
+                                    manager.sessionStore.delete(id: session.id)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Delete session")
                             }
+                            .font(.caption)
                         }
-                        .buttonStyle(.plain)
-
-                        Spacer()
-
-                        Button {
-                            manager.sessionStore.delete(id: session.id)
-                        } label: {
-                            Image(systemName: "trash")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Delete session")
                     }
-                    .font(.caption)
                 }
+                .frame(maxHeight: 200)
 
                 Divider()
             }
