@@ -3,8 +3,12 @@ import Foundation
 struct TranscriptEntry: Identifiable {
     let id = UUID()
     let timestamp: Date
-    let text: String
+    var text: String
     let speaker: Speaker
+    var error: String?
+    var audioData: Data?
+
+    var isFailed: Bool { error != nil }
 
     func relativeTime(from start: Date) -> String {
         let elapsed = Int(timestamp.timeIntervalSince(start))

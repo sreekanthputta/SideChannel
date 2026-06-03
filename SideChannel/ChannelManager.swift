@@ -83,7 +83,7 @@ final class ChannelManager {
     }
 
     private func saveSession(from channel: Channel) {
-        let savedTranscript = channel.transcript.map { $0.toSaved() }
+        let savedTranscript = channel.transcript.filter { !$0.isFailed }.map { $0.toSaved() }
         let savedChat = channel.chatMessages.map { $0.toSaved() }
 
         if let existingID = channel.sessionID,
@@ -410,6 +410,54 @@ final class ChannelManager {
                 }
             } catch {
                 Log.error("Transcription failed: \(error)")
+                let failed = TranscriptEntry(
+                    timestamp: chunk.startTime,
+                    text: error.localizedDescription,
+                    speaker: speaker,
+                    error: error.localizedDescription,
+                    audioData: chunk.data
+                )
+                await MainActor.run {
+                    channel.transcript.append(failed)
+                    channel.transcript.sort { $0.timestamp < $1.timestamp }
+                }
+            }
+        }
+    }
+
+    func retryTranscription(channel: Channel, entryID: UUID) {
+        guard let idx = channel.transcript.firstIndex(where: { $0.id == entryID }),
+              let audioData = channel.transcript[idx].audioData else { return }
+        let speaker = channel.transcript[idx].speaker
+        let timestamp = channel.transcript[idx].timestamp
+
+        // Remove failed entry
+        channel.transcript.remove(at: idx)
+
+        Task {
+            guard let adapter = config.makeSpeechAdapter() else { return }
+            do {
+                let segments = try await adapter.transcribe(audioData: audioData, language: config.language)
+                let entries = segments.map { seg in
+                    TranscriptEntry(timestamp: timestamp.addingTimeInterval(seg.startOffset), text: seg.text, speaker: speaker)
+                }
+                guard !entries.isEmpty else { return }
+                await MainActor.run {
+                    channel.transcript.append(contentsOf: entries)
+                    channel.transcript.sort { $0.timestamp < $1.timestamp }
+                }
+            } catch {
+                let failed = TranscriptEntry(
+                    timestamp: timestamp,
+                    text: error.localizedDescription,
+                    speaker: speaker,
+                    error: error.localizedDescription,
+                    audioData: audioData
+                )
+                await MainActor.run {
+                    channel.transcript.append(failed)
+                    channel.transcript.sort { $0.timestamp < $1.timestamp }
+                }
             }
         }
     }
@@ -446,6 +494,7 @@ final class ChannelManager {
             onMeetingMute: { [weak self] in self?.toggleMeetingMute(channel: channel) },
             onMicMute: { [weak self] in self?.toggleMicMute(channel: channel) },
             onSystemAudio: { [weak self] in self?.toggleSystemAudio(channel: channel) },
+            onRetry: { [weak self] id in self?.retryTranscription(channel: channel, entryID: id) },
             onClose: { [weak self] in self?.removeChannel(channel) }
         )
 

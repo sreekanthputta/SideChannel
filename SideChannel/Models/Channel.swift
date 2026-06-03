@@ -24,8 +24,9 @@ final class Channel: Identifiable {
     var sessionID: UUID?
 
     var fullTranscriptText: String {
-        let start = transcript.first?.timestamp ?? Date()
-        return transcript.map { "[\($0.relativeTime(from: start))] \($0.speaker.label): \($0.text)" }.joined(separator: "\n")
+        let successful = transcript.filter { !$0.isFailed }
+        let start = successful.first?.timestamp ?? Date()
+        return successful.map { "[\($0.relativeTime(from: start))] \($0.speaker.label): \($0.text)" }.joined(separator: "\n")
     }
 
     static let globalAudioBundles = [

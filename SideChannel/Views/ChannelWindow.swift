@@ -6,6 +6,7 @@ struct ChannelWindow: View {
     let onMeetingMute: () -> Void
     let onMicMute: () -> Void
     let onSystemAudio: () -> Void
+    let onRetry: (UUID) -> Void
     let onClose: () -> Void
 
     var body: some View {
@@ -80,7 +81,7 @@ struct ChannelWindow: View {
 
             // Split: Transcript | Chat
             HSplitView {
-                TranscriptView(entries: channel.transcript)
+                TranscriptView(entries: channel.transcript, onRetry: onRetry)
                     .frame(minWidth: 250)
 
                 ChatView(channel: channel) { message in
