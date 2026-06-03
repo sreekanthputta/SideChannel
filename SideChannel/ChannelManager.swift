@@ -20,11 +20,12 @@ final class ChannelManager {
     func reconfigureEngines() {
         let silenceMs = Int(config.silenceThreshold)
         let gate = Float(config.noiseGate)
+        let padding = config.audioPadding
         for (_, engine) in appEngines {
-            Task { await engine.configure(silenceMs: silenceMs, noiseGate: gate) }
+            Task { await engine.configure(silenceMs: silenceMs, noiseGate: gate, padding: padding) }
         }
         for (_, engine) in micEngines {
-            Task { await engine.configure(silenceMs: silenceMs, noiseGate: gate) }
+            Task { await engine.configure(silenceMs: silenceMs, noiseGate: gate, padding: padding) }
         }
     }
 
@@ -349,7 +350,7 @@ final class ChannelManager {
         appEngines[channel.id] = engine
 
         Task {
-            await engine.configure(silenceMs: Int(config.silenceThreshold), noiseGate: Float(config.noiseGate))
+            await engine.configure(silenceMs: Int(config.silenceThreshold), noiseGate: Float(config.noiseGate), padding: config.audioPadding)
             await engine.setCallbacks(
                 onLevel: { level in
                     Task { @MainActor in
@@ -384,7 +385,7 @@ final class ChannelManager {
         micEngines[channel.id] = engine
 
         Task {
-            await engine.configure(silenceMs: Int(config.silenceThreshold), noiseGate: Float(config.noiseGate))
+            await engine.configure(silenceMs: Int(config.silenceThreshold), noiseGate: Float(config.noiseGate), padding: config.audioPadding)
             await engine.setCallbacks(
                 onLevel: { level in
                     Task { @MainActor in

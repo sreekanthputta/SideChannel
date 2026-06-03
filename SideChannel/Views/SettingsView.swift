@@ -41,6 +41,11 @@ struct SettingsView: View {
                     Text("Noise gate: \(String(format: "%.3f", config.noiseGate))")
                 }
                 .help("Audio below this RMS level is treated as silence. Raise to filter static noise.")
+
+                Slider(value: $config.audioPadding, in: 0...2, step: 0.1) {
+                    Text("Audio padding: \(String(format: "%.1f", config.audioPadding))s")
+                }
+                .help("Extra audio before and after detected speech to avoid clipping starts/ends of words.")
             }
 
             Section("About") {
@@ -60,5 +65,6 @@ struct SettingsView: View {
         .onChange(of: config.language) { _, _ in config.save() }
         .onChange(of: config.silenceThreshold) { _, _ in config.save(); onAudioChange?() }
         .onChange(of: config.noiseGate) { _, _ in config.save(); onAudioChange?() }
+        .onChange(of: config.audioPadding) { _, _ in config.save(); onAudioChange?() }
     }
 }

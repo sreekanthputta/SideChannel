@@ -10,6 +10,7 @@ final class AppConfig {
     var llmModel = "llama-3.3-70b-versatile"
     var silenceThreshold: Double = 500
     var noiseGate: Double = 0.01
+    var audioPadding: Double = 0.3
 
     private let configURL: URL
 
@@ -33,6 +34,7 @@ final class AppConfig {
         if let m = json["llmModel"] as? String { llmModel = m }
         if let st = json["silenceThreshold"] as? Double { silenceThreshold = st }
         if let ng = json["noiseGate"] as? Double { noiseGate = ng }
+        if let ap = json["audioPadding"] as? Double { audioPadding = ap }
     }
 
     func save() {
@@ -44,7 +46,8 @@ final class AppConfig {
             "language": language,
             "llmModel": llmModel,
             "silenceThreshold": silenceThreshold,
-            "noiseGate": noiseGate
+            "noiseGate": noiseGate,
+            "audioPadding": audioPadding
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: json, options: .prettyPrinted) else { return }
         try? data.write(to: configURL)

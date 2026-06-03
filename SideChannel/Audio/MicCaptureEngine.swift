@@ -5,12 +5,15 @@ actor MicCaptureEngine {
     private let sampleRate: Double = 16000
     private var silenceThresholdMs: Int = 500
     private var noiseGate: Float = 0.01
+    private var paddingSeconds: Double = 0.3
 
     private var nativeSampleRate: Double = 48000
     private var buffer = Data()
     private var bufferStartTime: Date?
     private var lastSoundTime = Date()
     private var isSilent = true
+    private var preBuffer = Data()
+    private var preBufferMaxBytes: Int = 9600
 
     var onAudioChunk: ((AudioChunk) -> Void)?
     var onLevelChange: ((Float) -> Void)?
@@ -20,9 +23,11 @@ actor MicCaptureEngine {
         self.onAudioChunk = onChunk
     }
 
-    func configure(silenceMs: Int, noiseGate: Float) {
+    func configure(silenceMs: Int, noiseGate: Float, padding: Double = 0.3) {
         self.silenceThresholdMs = silenceMs
         self.noiseGate = noiseGate
+        self.paddingSeconds = padding
+        self.preBufferMaxBytes = Int(sampleRate * padding) * 2
     }
 
     func start(deviceID: String? = nil) throws {
@@ -86,19 +91,28 @@ actor MicCaptureEngine {
 
         if rms > noiseGate {
             if buffer.isEmpty {
-                bufferStartTime = now
+                buffer.append(preBuffer)
+                bufferStartTime = now.addingTimeInterval(-Double(preBuffer.count / 2) / sampleRate)
             }
             buffer.append(pcmData)
             lastSoundTime = now
             isSilent = false
+            preBuffer = Data()
         } else if !isSilent {
+            buffer.append(pcmData)
             let silenceDuration = now.timeIntervalSince(lastSoundTime) * 1000
-            if silenceDuration >= Double(silenceThresholdMs) && !buffer.isEmpty {
+            let paddingMs = paddingSeconds * 1000
+            if silenceDuration >= Double(silenceThresholdMs) + paddingMs && !buffer.isEmpty {
                 let wav = wrapInWAV(pcmData: buffer)
                 onAudioChunk?(AudioChunk(data: wav, startTime: bufferStartTime ?? now))
                 buffer = Data()
                 bufferStartTime = nil
                 isSilent = true
+            }
+        } else {
+            preBuffer.append(pcmData)
+            if preBuffer.count > preBufferMaxBytes {
+                preBuffer = preBuffer.suffix(preBufferMaxBytes)
             }
         }
     }

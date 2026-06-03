@@ -7,6 +7,7 @@ actor AudioCaptureEngine {
     private let sampleRate: Double = 16000
     private var silenceThresholdMs: Int = 500
     private var noiseGate: Float = 0.01
+    private var paddingSeconds: Double = 0.3
 
     var onAudioChunk: ((AudioChunk) -> Void)?
     var onLevelChange: ((Float) -> Void)?
@@ -16,9 +17,10 @@ actor AudioCaptureEngine {
         self.onAudioChunk = onChunk
     }
 
-    func configure(silenceMs: Int, noiseGate: Float) {
+    func configure(silenceMs: Int, noiseGate: Float, padding: Double = 0.3) {
         self.silenceThresholdMs = silenceMs
         self.noiseGate = noiseGate
+        self.paddingSeconds = padding
     }
 
     func startAppCapture(pid: pid_t, bundleID: String? = nil) async throws {
@@ -53,6 +55,7 @@ actor AudioCaptureEngine {
             sampleRate: sampleRate,
             silenceThresholdMs: silenceThresholdMs,
             noiseGate: noiseGate,
+            paddingSeconds: paddingSeconds,
             onChunk: { chunk in chunkHandler?(chunk) },
             onLevel: { level in levelHandler?(level) }
         )
@@ -83,6 +86,7 @@ actor AudioCaptureEngine {
             sampleRate: sampleRate,
             silenceThresholdMs: silenceThresholdMs,
             noiseGate: noiseGate,
+            paddingSeconds: paddingSeconds,
             onChunk: { chunk in chunkHandler?(chunk) },
             onLevel: { level in levelHandler?(level) }
         )

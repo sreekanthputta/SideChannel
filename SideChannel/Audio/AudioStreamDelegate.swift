@@ -9,6 +9,7 @@ struct AudioChunk {
 final class AudioStreamDelegate: NSObject, SCStreamOutput {
     private let sampleRate: Double
     private let silenceThresholdMs: Int
+    private let paddingSeconds: Double
     private let onChunk: (AudioChunk) -> Void
     private let onLevel: (Float) -> Void
 
@@ -18,10 +19,15 @@ final class AudioStreamDelegate: NSObject, SCStreamOutput {
     private var isSilent = true
     private let noiseGate: Float
 
-    init(sampleRate: Double, silenceThresholdMs: Int, noiseGate: Float = 0.01, onChunk: @escaping (AudioChunk) -> Void, onLevel: @escaping (Float) -> Void) {
+    private var preBuffer = Data()
+    private var preBufferMaxBytes: Int
+
+    init(sampleRate: Double, silenceThresholdMs: Int, noiseGate: Float = 0.01, paddingSeconds: Double = 0.3, onChunk: @escaping (AudioChunk) -> Void, onLevel: @escaping (Float) -> Void) {
         self.sampleRate = sampleRate
         self.silenceThresholdMs = silenceThresholdMs
         self.noiseGate = noiseGate
+        self.paddingSeconds = paddingSeconds
+        self.preBufferMaxBytes = Int(sampleRate * paddingSeconds) * 2
         self.onChunk = onChunk
         self.onLevel = onLevel
     }
@@ -52,20 +58,33 @@ final class AudioStreamDelegate: NSObject, SCStreamOutput {
 
         if rms > noiseGate {
             if pcmBuffer.isEmpty {
-                bufferStartTime = now
+                pcmBuffer.append(preBuffer)
+                bufferStartTime = now.addingTimeInterval(-Double(preBuffer.count / 2) / sampleRate)
             }
             pcmBuffer.append(int16Data)
             lastSoundTime = now
             isSilent = false
+            preBuffer = Data()
         } else if !isSilent {
+            pcmBuffer.append(int16Data)
             let silenceDuration = now.timeIntervalSince(lastSoundTime) * 1000
-            if silenceDuration >= Double(silenceThresholdMs) && !pcmBuffer.isEmpty {
+            let paddingMs = paddingSeconds * 1000
+            if silenceDuration >= Double(silenceThresholdMs) + paddingMs && !pcmBuffer.isEmpty {
                 let wav = wrapInWAV(pcmData: pcmBuffer, sampleRate: sampleRate)
                 onChunk(AudioChunk(data: wav, startTime: bufferStartTime ?? now))
                 pcmBuffer = Data()
                 bufferStartTime = nil
                 isSilent = true
             }
+        } else {
+            appendToPreBuffer(int16Data)
+        }
+    }
+
+    private func appendToPreBuffer(_ data: Data) {
+        preBuffer.append(data)
+        if preBuffer.count > preBufferMaxBytes {
+            preBuffer = preBuffer.suffix(preBufferMaxBytes)
         }
     }
 
