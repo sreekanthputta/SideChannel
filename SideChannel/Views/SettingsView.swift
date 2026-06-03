@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @Bindable var config: AppConfig
+    var onAudioChange: (() -> Void)?
 
     var body: some View {
         Form {
@@ -57,7 +58,7 @@ struct SettingsView: View {
         .onChange(of: config.llmAdapter) { _, _ in config.save() }
         .onChange(of: config.llmModel) { _, _ in config.save() }
         .onChange(of: config.language) { _, _ in config.save() }
-        .onChange(of: config.silenceThreshold) { _, _ in config.save() }
-        .onChange(of: config.noiseGate) { _, _ in config.save() }
+        .onChange(of: config.silenceThreshold) { _, _ in config.save(); onAudioChange?() }
+        .onChange(of: config.noiseGate) { _, _ in config.save(); onAudioChange?() }
     }
 }

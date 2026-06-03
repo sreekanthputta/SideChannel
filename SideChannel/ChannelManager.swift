@@ -17,6 +17,17 @@ final class ChannelManager {
         observeWake()
     }
 
+    func reconfigureEngines() {
+        let silenceMs = Int(config.silenceThreshold)
+        let gate = Float(config.noiseGate)
+        for (_, engine) in appEngines {
+            Task { await engine.configure(silenceMs: silenceMs, noiseGate: gate) }
+        }
+        for (_, engine) in micEngines {
+            Task { await engine.configure(silenceMs: silenceMs, noiseGate: gate) }
+        }
+    }
+
     private func observeWake() {
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification,
@@ -175,7 +186,7 @@ final class ChannelManager {
             return
         }
 
-        let view = SettingsView(config: config)
+        let view = SettingsView(config: config, onAudioChange: { [weak self] in self?.reconfigureEngines() })
         let hosting = NSHostingController(rootView: view)
         let window = NSWindow(contentViewController: hosting)
         window.title = "SideChannel Settings"
