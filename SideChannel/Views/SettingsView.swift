@@ -54,7 +54,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 450, height: 400)
+        .frame(width: 450, height: 520)
         .padding()
         .onDisappear { config.save() }
         .onChange(of: config.groqApiKey) { _, _ in config.save() }
