@@ -63,11 +63,25 @@ actor AudioRecordingEngine {
             currentFileLength = targetPosition
         }
 
-        let pcmData = chunk.data.dropFirst(wavHeaderSize)
+        let pcmData = Data(chunk.data.dropFirst(wavHeaderSize))
         guard !pcmData.isEmpty else { return }
 
-        fileHandle.seek(toFileOffset: UInt64(wavHeaderSize + targetPosition))
-        fileHandle.write(pcmData)
+        let fileOffset = UInt64(wavHeaderSize + targetPosition)
+        let overlapLength = min(pcmData.count, max(0, currentFileLength - targetPosition))
+
+        if overlapLength > 0 {
+            fileHandle.seek(toFileOffset: fileOffset)
+            let existing = fileHandle.readData(ofLength: overlapLength)
+            let mixed = mixPCM(existing: existing, new: pcmData.prefix(overlapLength))
+            fileHandle.seek(toFileOffset: fileOffset)
+            fileHandle.write(mixed)
+            if pcmData.count > overlapLength {
+                fileHandle.write(pcmData.dropFirst(overlapLength))
+            }
+        } else {
+            fileHandle.seek(toFileOffset: fileOffset)
+            fileHandle.write(pcmData)
+        }
 
         let endPosition = targetPosition + pcmData.count
         if endPosition > currentFileLength {
@@ -75,6 +89,26 @@ actor AudioRecordingEngine {
         }
 
         updateWAVHeader()
+    }
+
+    private func mixPCM(existing: Data, new: Data) -> Data {
+        let sampleCount = min(existing.count, new.count) / bytesPerSample
+        var result = Data(count: sampleCount * bytesPerSample)
+
+        existing.withUnsafeBytes { existingPtr in
+            new.withUnsafeBytes { newPtr in
+                result.withUnsafeMutableBytes { outPtr in
+                    let eSamples = existingPtr.bindMemory(to: Int16.self)
+                    let nSamples = newPtr.bindMemory(to: Int16.self)
+                    let oSamples = outPtr.bindMemory(to: Int16.self)
+                    for i in 0..<sampleCount {
+                        let sum = Int32(eSamples[i]) + Int32(nSamples[i])
+                        oSamples[i] = Int16(clamping: sum)
+                    }
+                }
+            }
+        }
+        return result
     }
 
     func stop() -> RecordingResult? {

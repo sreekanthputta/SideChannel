@@ -190,9 +190,11 @@ struct SessionTranscriptView: View {
     var onEntryTap: ((SavedEntry) -> Void)? = nil
     @State private var isAtBottom = true
 
-    private var startTime: Date {
-        entries.first?.timestamp ?? Date()
-    }
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "h:mm:ss a"
+        return f
+    }()
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -200,11 +202,11 @@ struct SessionTranscriptView: View {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(entries) { entry in
                         HStack(alignment: .top, spacing: 8) {
-                            Text(entry.relativeTime(from: startTime))
+                            Text(Self.timeFormatter.string(from: entry.timestamp))
                                 .font(.caption)
                                 .fontDesign(.monospaced)
                                 .foregroundStyle(.tertiary)
-                                .frame(width: 55, alignment: .trailing)
+                                .frame(width: 72, alignment: .trailing)
 
                             Image(systemName: entry.speakerEnum.icon)
                                 .foregroundStyle(entry.speaker == "me" ? .blue : .orange)
