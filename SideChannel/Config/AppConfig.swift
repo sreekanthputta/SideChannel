@@ -9,6 +9,7 @@ final class AppConfig {
     var language = "en"
     var llmModel = "llama-3.3-70b-versatile"
     var silenceThreshold: Double = 500
+    var noiseGate: Double = 0.01
 
     private let configURL: URL
 
@@ -31,6 +32,7 @@ final class AppConfig {
         if let lang = json["language"] as? String { language = lang }
         if let m = json["llmModel"] as? String { llmModel = m }
         if let st = json["silenceThreshold"] as? Double { silenceThreshold = st }
+        if let ng = json["noiseGate"] as? Double { noiseGate = ng }
     }
 
     func save() {
@@ -41,7 +43,8 @@ final class AppConfig {
             "sapCredentials": sapCredentials,
             "language": language,
             "llmModel": llmModel,
-            "silenceThreshold": silenceThreshold
+            "silenceThreshold": silenceThreshold,
+            "noiseGate": noiseGate
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: json, options: .prettyPrinted) else { return }
         try? data.write(to: configURL)

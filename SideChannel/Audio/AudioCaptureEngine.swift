@@ -5,7 +5,8 @@ actor AudioCaptureEngine {
     private var stream: SCStream?
     private var delegate: AudioStreamDelegate?
     private let sampleRate: Double = 16000
-    private let silenceThresholdMs: Int = 500
+    private var silenceThresholdMs: Int = 500
+    private var noiseGate: Float = 0.01
 
     var onAudioChunk: ((AudioChunk) -> Void)?
     var onLevelChange: ((Float) -> Void)?
@@ -13,6 +14,11 @@ actor AudioCaptureEngine {
     func setCallbacks(onLevel: @escaping (Float) -> Void, onChunk: @escaping (AudioChunk) -> Void) {
         self.onLevelChange = onLevel
         self.onAudioChunk = onChunk
+    }
+
+    func configure(silenceMs: Int, noiseGate: Float) {
+        self.silenceThresholdMs = silenceMs
+        self.noiseGate = noiseGate
     }
 
     func startAppCapture(pid: pid_t, bundleID: String? = nil) async throws {
@@ -46,6 +52,7 @@ actor AudioCaptureEngine {
         delegate = AudioStreamDelegate(
             sampleRate: sampleRate,
             silenceThresholdMs: silenceThresholdMs,
+            noiseGate: noiseGate,
             onChunk: { chunk in chunkHandler?(chunk) },
             onLevel: { level in levelHandler?(level) }
         )
@@ -75,6 +82,7 @@ actor AudioCaptureEngine {
         delegate = AudioStreamDelegate(
             sampleRate: sampleRate,
             silenceThresholdMs: silenceThresholdMs,
+            noiseGate: noiseGate,
             onChunk: { chunk in chunkHandler?(chunk) },
             onLevel: { level in levelHandler?(level) }
         )

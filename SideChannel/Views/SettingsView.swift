@@ -32,9 +32,19 @@ struct SettingsView: View {
             }
 
             Section("Audio") {
-                Slider(value: $config.silenceThreshold, in: 200...2000, step: 100) {
+                Slider(value: $config.silenceThreshold, in: 20...2000, step: 10) {
                     Text("Silence gap: \(Int(config.silenceThreshold))ms")
                 }
+
+                Slider(value: $config.noiseGate, in: 0.001...0.1, step: 0.001) {
+                    Text("Noise gate: \(String(format: "%.3f", config.noiseGate))")
+                }
+                .help("Audio below this RMS level is treated as silence. Raise to filter static noise.")
+            }
+
+            Section("About") {
+                Text("SideChannel v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")")
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -48,5 +58,6 @@ struct SettingsView: View {
         .onChange(of: config.llmModel) { _, _ in config.save() }
         .onChange(of: config.language) { _, _ in config.save() }
         .onChange(of: config.silenceThreshold) { _, _ in config.save() }
+        .onChange(of: config.noiseGate) { _, _ in config.save() }
     }
 }

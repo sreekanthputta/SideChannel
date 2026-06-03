@@ -341,6 +341,7 @@ final class ChannelManager {
         appEngines[channel.id] = engine
 
         Task {
+            await engine.configure(silenceMs: Int(config.silenceThreshold), noiseGate: Float(config.noiseGate))
             await engine.setCallbacks(
                 onLevel: { level in
                     Task { @MainActor in
@@ -375,6 +376,7 @@ final class ChannelManager {
         micEngines[channel.id] = engine
 
         Task {
+            await engine.configure(silenceMs: Int(config.silenceThreshold), noiseGate: Float(config.noiseGate))
             await engine.setCallbacks(
                 onLevel: { level in
                     Task { @MainActor in

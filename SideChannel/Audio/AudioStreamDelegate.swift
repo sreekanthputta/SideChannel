@@ -16,11 +16,12 @@ final class AudioStreamDelegate: NSObject, SCStreamOutput {
     private var bufferStartTime: Date?
     private var lastSoundTime = Date()
     private var isSilent = true
-    private let silenceThreshold: Float = 0.01
+    private let noiseGate: Float
 
-    init(sampleRate: Double, silenceThresholdMs: Int, onChunk: @escaping (AudioChunk) -> Void, onLevel: @escaping (Float) -> Void) {
+    init(sampleRate: Double, silenceThresholdMs: Int, noiseGate: Float = 0.01, onChunk: @escaping (AudioChunk) -> Void, onLevel: @escaping (Float) -> Void) {
         self.sampleRate = sampleRate
         self.silenceThresholdMs = silenceThresholdMs
+        self.noiseGate = noiseGate
         self.onChunk = onChunk
         self.onLevel = onLevel
     }
@@ -49,7 +50,7 @@ final class AudioStreamDelegate: NSObject, SCStreamOutput {
         let int16Data = float32ToInt16(floatSamples)
         let now = Date()
 
-        if rms > silenceThreshold {
+        if rms > noiseGate {
             if pcmBuffer.isEmpty {
                 bufferStartTime = now
             }

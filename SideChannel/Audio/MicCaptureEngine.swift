@@ -3,8 +3,8 @@ import AVFoundation
 actor MicCaptureEngine {
     private var engine: AVAudioEngine?
     private let sampleRate: Double = 16000
-    private let silenceThresholdMs: Int = 500
-    private let silenceThreshold: Float = 0.01
+    private var silenceThresholdMs: Int = 500
+    private var noiseGate: Float = 0.01
 
     private var nativeSampleRate: Double = 48000
     private var buffer = Data()
@@ -18,6 +18,11 @@ actor MicCaptureEngine {
     func setCallbacks(onLevel: @escaping (Float) -> Void, onChunk: @escaping (AudioChunk) -> Void) {
         self.onLevelChange = onLevel
         self.onAudioChunk = onChunk
+    }
+
+    func configure(silenceMs: Int, noiseGate: Float) {
+        self.silenceThresholdMs = silenceMs
+        self.noiseGate = noiseGate
     }
 
     func start(deviceID: String? = nil) throws {
@@ -79,7 +84,7 @@ actor MicCaptureEngine {
 
         let now = Date()
 
-        if rms > silenceThreshold {
+        if rms > noiseGate {
             if buffer.isEmpty {
                 bufferStartTime = now
             }
