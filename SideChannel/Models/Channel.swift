@@ -11,6 +11,7 @@ final class Channel: Identifiable {
     var isMeetingMuted = false
     var meetingLevel: Float = 0
     var meetingError: String?
+    var useSystemAudio = false
 
     // Mic audio (your voice in this meeting)
     var isMicMuted = false

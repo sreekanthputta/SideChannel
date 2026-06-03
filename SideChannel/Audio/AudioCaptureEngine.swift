@@ -55,13 +55,14 @@ actor AudioCaptureEngine {
         try await stream?.startCapture()
     }
 
-    func startSystemCapture() async throws {
+    func startSystemCaptureExcluding(allExcept bundleID: String) async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        guard let display = content.displays.first else {
-            throw CaptureError.noDisplay
-        }
+        guard let display = content.displays.first else { throw CaptureError.noDisplay }
 
-        let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
+        let excludeApps = content.applications.filter { !$0.bundleIdentifier.hasPrefix(bundleID) }
+        Log.info("System audio capture: excluding \(excludeApps.count) apps, keeping \(bundleID)*")
+
+        let filter = SCContentFilter(display: display, excludingApplications: excludeApps, exceptingWindows: [])
         let config = SCStreamConfiguration()
         config.capturesAudio = true
         config.excludesCurrentProcessAudio = true

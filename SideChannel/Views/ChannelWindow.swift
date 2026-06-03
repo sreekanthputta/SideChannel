@@ -5,6 +5,7 @@ struct ChannelWindow: View {
     let onChat: (Channel, String) -> Void
     let onMeetingMute: () -> Void
     let onMicMute: () -> Void
+    let onSystemAudio: () -> Void
     let onClose: () -> Void
 
     var body: some View {
@@ -35,6 +36,13 @@ struct ChannelWindow: View {
                     }
                     .buttonStyle(.plain)
                     .help("Mute/unmute meeting audio")
+
+                    Button(action: onSystemAudio) {
+                        Image(systemName: channel.useSystemAudio ? "globe" : "app.fill")
+                            .foregroundStyle(channel.useSystemAudio ? .blue : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(channel.useSystemAudio ? "Using system audio (click for app-only)" : "Using app audio (click for system audio)")
                 }
 
                 // Mic controls

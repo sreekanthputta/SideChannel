@@ -65,6 +65,15 @@ final class ChannelManager {
         channels.removeAll { $0.id == channel.id }
     }
 
+    func toggleSystemAudio(channel: Channel) {
+        channel.useSystemAudio.toggle()
+        Task {
+            await appEngines[channel.id]?.stop()
+            appEngines.removeValue(forKey: channel.id)
+            startAppCapture(channel: channel)
+        }
+    }
+
     // Mute meeting audio — flush buffered audio first, then stop
     func toggleMeetingMute(channel: Channel) {
         if !channel.isMeetingMuted {
@@ -167,9 +176,13 @@ final class ChannelManager {
             )
 
             do {
-                try await engine.startAppCapture(pid: channel.app.id, bundleID: channel.app.bundleID)
+                if channel.useSystemAudio {
+                    try await engine.startSystemCaptureExcluding(allExcept: channel.app.bundleID)
+                } else {
+                    try await engine.startAppCapture(pid: channel.app.id, bundleID: channel.app.bundleID)
+                }
                 await MainActor.run { channel.meetingError = nil }
-                Log.info("App capture started for [\(channel.name)]")
+                Log.info("App capture started for [\(channel.name)] (system=\(channel.useSystemAudio))")
             } catch {
                 let msg = error.localizedDescription
                 await MainActor.run { channel.meetingError = msg }
@@ -244,6 +257,7 @@ final class ChannelManager {
             onChat: { [weak self] ch, msg in self?.sendChat(channel: ch, message: msg) },
             onMeetingMute: { [weak self] in self?.toggleMeetingMute(channel: channel) },
             onMicMute: { [weak self] in self?.toggleMicMute(channel: channel) },
+            onSystemAudio: { [weak self] in self?.toggleSystemAudio(channel: channel) },
             onClose: { [weak self] in self?.removeChannel(channel) }
         )
 
