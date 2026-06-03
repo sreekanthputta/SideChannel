@@ -15,6 +15,10 @@ struct TranscriptEntry: Identifiable {
         f.dateFormat = "HH:mm:ss"
         return f
     }()
+
+    func toSaved() -> SavedEntry {
+        SavedEntry(timestamp: timestamp, text: text, speaker: speaker == .me ? "me" : "meeting")
+    }
 }
 
 enum Speaker {

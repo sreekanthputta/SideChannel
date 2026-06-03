@@ -10,4 +10,8 @@ struct ChatMessage: Identifiable {
         case user
         case assistant
     }
+
+    func toSaved() -> SavedChat {
+        SavedChat(role: role == .user ? "user" : "assistant", content: content, timestamp: timestamp)
+    }
 }

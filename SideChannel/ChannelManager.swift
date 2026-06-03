@@ -4,10 +4,12 @@ import SwiftUI
 @Observable
 final class ChannelManager {
     var channels: [Channel] = []
+    let sessionStore = SessionStore()
     private let config: AppConfig
     private var appEngines: [UUID: AudioCaptureEngine] = [:]
     private var micEngines: [UUID: MicCaptureEngine] = [:]
     private var channelWindows: [UUID: NSWindow] = [:]
+    private var sessionWindows: [UUID: NSWindow] = [:]
     private var settingsWindow: NSWindow?
 
     init(config: AppConfig) {
@@ -62,7 +64,25 @@ final class ChannelManager {
         }
         channelWindows[channel.id]?.close()
         channelWindows.removeValue(forKey: channel.id)
+
+        if !channel.transcript.isEmpty {
+            saveSession(from: channel)
+        }
         channels.removeAll { $0.id == channel.id }
+    }
+
+    private func saveSession(from channel: Channel) {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM d, h:mm a"
+        let name = "\(channel.name) — \(formatter.string(from: Date()))"
+        let session = Session(
+            name: name,
+            appName: channel.name,
+            appBundleID: channel.app.bundleID,
+            transcript: channel.transcript.map { $0.toSaved() },
+            chatMessages: channel.chatMessages.map { $0.toSaved() }
+        )
+        sessionStore.save(session)
     }
 
     func toggleSystemAudio(channel: Channel) {
@@ -153,6 +173,165 @@ final class ChannelManager {
         window.center()
         window.makeKeyAndOrderFront(nil)
         settingsWindow = window
+    }
+
+    // MARK: - Sessions
+
+    func openSession(_ session: Session) {
+        NSApp.activate(ignoringOtherApps: true)
+
+        if let window = sessionWindows[session.id] {
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let view = SessionWindow(manager: self, sessionID: session.id)
+        let hosting = NSHostingController(rootView: view)
+        let window = NSWindow(contentViewController: hosting)
+        window.title = session.name
+        window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+        window.setContentSize(NSSize(width: 700, height: 500))
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        sessionWindows[session.id] = window
+    }
+
+    func resumeSession(_ session: Session) {
+        // Find a running app matching the session's bundle
+        guard let app = NSWorkspace.shared.runningApplications.first(where: {
+            $0.bundleIdentifier == session.appBundleID
+        }) else {
+            Log.error("Cannot resume: \(session.appName) not running")
+            return
+        }
+
+        let runningApp = RunningApp(
+            id: app.processIdentifier,
+            name: session.appName,
+            bundleID: session.appBundleID,
+            icon: app.icon
+        )
+
+        let engine = AudioCaptureEngine()
+        appEngines[session.id] = engine
+        Task {
+            await engine.setCallbacks(
+                onLevel: { _ in },
+                onChunk: { [weak self] chunk in
+                    self?.transcribeForSession(chunk: chunk, sessionID: session.id, speaker: .meeting)
+                }
+            )
+            do {
+                try await engine.startSystemCaptureExcluding(allExcept: runningApp.bundleID)
+                Log.info("Resumed app capture for session [\(session.name)]")
+            } catch {
+                Log.error("Resume app capture failed: \(error)")
+            }
+        }
+
+        let mic = MicCaptureEngine()
+        micEngines[session.id] = mic
+        Task {
+            await mic.setCallbacks(
+                onLevel: { _ in },
+                onChunk: { [weak self] chunk in
+                    self?.transcribeForSession(chunk: chunk, sessionID: session.id, speaker: .me)
+                }
+            )
+            do {
+                try await mic.start()
+                Log.info("Resumed mic capture for session [\(session.name)]")
+            } catch {
+                Log.error("Resume mic capture failed: \(error)")
+            }
+        }
+    }
+
+    func pauseSession(_ session: Session) {
+        Task {
+            await appEngines[session.id]?.stop()
+            await micEngines[session.id]?.stop()
+            appEngines.removeValue(forKey: session.id)
+            micEngines.removeValue(forKey: session.id)
+        }
+        sessionStore.save(session)
+    }
+
+    private func transcribeForSession(chunk: AudioChunk, sessionID: UUID, speaker: Speaker) {
+        Task {
+            guard let adapter = config.makeSpeechAdapter() else { return }
+            do {
+                let segments = try await adapter.transcribe(audioData: chunk.data, language: config.language)
+                let entries = segments.map { seg in
+                    SavedEntry(
+                        timestamp: chunk.startTime.addingTimeInterval(seg.startOffset),
+                        text: seg.text,
+                        speaker: speaker == .me ? "me" : "meeting"
+                    )
+                }
+                guard !entries.isEmpty else { return }
+                await MainActor.run {
+                    // Update the session in the store
+                    if let idx = sessionStore.sessions.firstIndex(where: { $0.id == sessionID }) {
+                        sessionStore.sessions[idx].transcript.append(contentsOf: entries)
+                        sessionStore.save(sessionStore.sessions[idx])
+                    }
+                }
+            } catch {
+                Log.error("Session transcription failed: \(error)")
+            }
+        }
+    }
+
+    func sendSessionChat(sessionID: UUID, message: String) {
+        guard let idx = sessionStore.sessions.firstIndex(where: { $0.id == sessionID }) else { return }
+        sessionStore.sessions[idx].chatMessages.append(SavedChat(role: "user", content: message))
+
+        Task {
+            guard let llm = config.makeLLMAdapter() else {
+                await MainActor.run {
+                    if let i = sessionStore.sessions.firstIndex(where: { $0.id == sessionID }) {
+                        sessionStore.sessions[i].chatMessages.append(SavedChat(role: "assistant", content: "LLM not configured. Check Settings."))
+                    }
+                }
+                return
+            }
+
+            let transcriptText = sessionStore.sessions[idx].transcript.map {
+                "[\($0.speakerEnum.label)] \($0.text)"
+            }.joined(separator: "\n")
+
+            let systemPrompt = """
+            You are a meeting assistant. You have access to a transcript of a conversation. \
+            Lines marked [You] are the user speaking. Lines marked [Meeting] are other participants. \
+            Answer questions about what was discussed, suggest actions, and help the user. \
+            Be concise and direct.
+
+            TRANSCRIPT:
+            \(transcriptText)
+            """
+
+            let messages = [
+                LLMMessage(role: "system", content: systemPrompt),
+                LLMMessage(role: "user", content: message)
+            ]
+
+            do {
+                let response = try await llm.chat(messages: messages)
+                await MainActor.run {
+                    if let i = sessionStore.sessions.firstIndex(where: { $0.id == sessionID }) {
+                        sessionStore.sessions[i].chatMessages.append(SavedChat(role: "assistant", content: response))
+                        sessionStore.save(sessionStore.sessions[i])
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    if let i = sessionStore.sessions.firstIndex(where: { $0.id == sessionID }) {
+                        sessionStore.sessions[i].chatMessages.append(SavedChat(role: "assistant", content: "Error: \(error.localizedDescription)"))
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - Private
