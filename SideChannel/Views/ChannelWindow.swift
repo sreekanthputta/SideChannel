@@ -38,11 +38,11 @@ struct ChannelWindow: View {
                     .help("Mute/unmute meeting audio")
 
                     Button(action: onSystemAudio) {
-                        Image(systemName: channel.useSystemAudio ? "globe" : "app.fill")
+                        Image(systemName: channel.useSystemAudio ? "globe" : "macwindow")
                             .foregroundStyle(channel.useSystemAudio ? .blue : .secondary)
                     }
                     .buttonStyle(.plain)
-                    .help(channel.useSystemAudio ? "Using system audio (click for app-only)" : "Using app audio (click for system audio)")
+                    .help(channel.useSystemAudio ? "System audio mode (click to switch to app-only)" : "App audio mode (click to switch to system audio)")
                 }
 
                 // Mic controls
